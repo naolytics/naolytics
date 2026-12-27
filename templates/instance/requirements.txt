@@ -1,0 +1,55 @@
+# Le socle de l'instance — ÉPINGLÉ À L'IDENTIQUE, transitives comprises.
+#
+# Le venv du poste et le conteneur doivent résoudre le MÊME arbre : un `>=`
+# laisse la plateforme installer, le jour du déploiement, une version
+# qu'aucun essai n'a vue — et c'est PyMySQL qui décide si une connexion au
+# cluster s'ouvre en TLS. Python 3.10 ou plus pour le serveur et le MCP
+# (`python3 -m core.installation_core environnement` crée le .venv) ; le
+# core lui-même tourne sous le Python du poste, sans dépendance. Chaque
+# épingle se résout donc sous 3.10 : une seule qui exige 3.11 fait échouer
+# `environnement` sur un poste où 3.10 est le seul Python assez récent.
+#
+# Une source qui en demande plus (un client PostgreSQL, une bibliothèque
+# d'API) s'ajoute ici, épinglée, dans le même commit que son extracteur.
+
+# ── dépendances directes ────────────────────────────────────────────────
+PyMySQL==1.2.0              # l'entrepôt MySQL (TLS compris)
+python-dotenv==1.2.3        # un .env de poste pour les scripts qui en ont besoin
+fastapi==0.141.1            # le cockpit
+uvicorn==0.52.4             # le serveur ASGI du composant web
+mcp==2.1.1; python_version >= "3.10"   # le MCP (le Claude de chaque salarié)
+tzdata==2026.3              # zoneinfo sur une image sans base de fuseaux
+
+# ── dépendances indirectes (épinglées avec le reste) ────────────────────
+annotated-doc==0.0.5
+annotated-types==0.8.0
+anyio==4.14.2
+attrs==26.1.0
+certifi==2026.7.22
+cffi==2.1.1
+charset-normalizer==3.5.1
+click==8.5.0
+cryptography==50.0.1
+h11==0.16.0
+httpcore2==2.12.0
+httpx2==2.12.0
+idna==3.19
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+mcp-types==2.1.1
+opentelemetry-api==1.44.0
+pyasn1==0.6.4
+pyasn1_modules==0.4.2
+pycparser==3.0
+pydantic==2.13.5
+pydantic_core==2.46.5
+PyJWT==2.13.0
+python-multipart==0.0.32
+referencing==0.37.0
+rpds-py==0.30.0             # la dernière qui accepte Python 3.10 (le minimum du poste)
+sse-starlette==3.4.8
+starlette==1.6.0
+truststore==0.10.4
+typing_extensions==4.16.0
+typing-inspection==0.4.4
+urllib3==2.7.0

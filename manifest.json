@@ -1,0 +1,67 @@
+{
+  "migrations_plancher": "0.38.0",
+  "squelette": "templates/instance",
+  "managed": [
+    {
+      "src": "core/docs/CLAUDE.md",
+      "dst": "CLAUDE.md"
+    },
+    {
+      "src": "core/docs/AGENTS.md",
+      "dst": "AGENTS.md"
+    },
+    {
+      "src": "core/docs/method/methode.md",
+      "dst": "docs/method/methode.md"
+    },
+    {
+      "src": "core/docs/analyses/README.md",
+      "dst": "docs/analyses/README.md"
+    },
+    {
+      "src": "core/workflows/doctrine-gate.yml",
+      "dst": ".github/workflows/doctrine-gate.yml"
+    },
+    {
+      "src": "CHANGELOG.md",
+      "dst": "docs/method/CHANGELOG-core.md",
+      "transform": "migrations"
+    }
+  ],
+  "templates": [
+    {
+      "src": "templates/doctrine.json",
+      "dst": ".doctrine.json"
+    },
+    {
+      "src": "templates/calibration.json",
+      "dst": "calibration.json"
+    },
+    {
+      "src": "templates/mcp_server.py",
+      "dst": "bi/mcp_server.py"
+    },
+    {
+      "src": "templates/00-instance.md",
+      "dst": "docs/00-instance.md"
+    },
+    {
+      "src": "templates/00-journal.md",
+      "dst": "docs/00-journal.md"
+    }
+  ],
+  "managed_dirs": [
+    {
+      "src": "core/chassis",
+      "dst": "core"
+    },
+    {
+      "src": "core/doctrine/traps",
+      "dst": "docs/method/traps"
+    },
+    {
+      "src": "core/skills/installation-doctrine",
+      "dst": ".claude/skills/installation-doctrine"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+# Les secrets du poste : jamais versionnés (le harnais refuse aussi le commit).
+.env
+.env.*
+!.env.example
+# …ni les copies qu'un éditeur laisse à côté en l'enregistrant.
+.env~
+.#.env
+\#.env#
+
+# Les environnements Python.
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# La base de démonstration se reconstruit (python3 demo/construire.py) ;
+# le script, lui, se versionne.
+demo/*.sqlite
+demo/*.sqlite-*
+
+# L'état local du MCP (les clients OAuth enregistrés), l'accès à l'hébergeur
+# accordé sur ce poste (`core.hebergeur_core autoriser` : un secret, comme
+# `.env` — l'agent ne le lit pas) et les journaux.
+.doctrine/
+*.log
+
+# Les documents de l'entreprise, lus par l'agent sur ce poste : rien de
+# confidentiel n'entre dans le dépôt.
+documents/
+
+.DS_Store

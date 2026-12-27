@@ -1,0 +1,11 @@
+#!/bin/sh
+# MANAGED par doctrine-core — le pre-check du harnais, avant chaque commit.
+# Branché par la synchro : `git config core.hooksPath core/hooks`.
+# Sortie 1 du harnais = refus (le commit n'a pas lieu, la ligne dit le geste
+# correct) ; sortie 2 = erreur interne : échec OUVERT, le commit passe.
+python3 -m core.gate check --staged
+rc=$?
+if [ "$rc" = "1" ]; then
+  exit 1
+fi
+exit 0

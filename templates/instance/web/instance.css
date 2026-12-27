@@ -1,0 +1,186 @@
+/* Les jetons de CETTE instance — chargés après la feuille du core
+   (/static/core/style.css), donc prioritaires.
+
+   Le core ne pose AUCUNE couleur : sa structure lit ces jetons, et core.js
+   lit --text --muted --border --panel --panel2 --bg --accent --good --warn
+   --bad --serie-1…8 (et --police, --grille, --texte-2) pour les
+   graphiques. C'est le SEUL fichier du front où une couleur s'écrit en dur
+   (le harnais avertit ailleurs), et il ne porte QUE des jetons : la barre
+   latérale, l'en-tête de page, les cartes, la connexion sont dessinés par
+   le core.
+
+   La palette : des neutres (un fond gris très clair, des panneaux blancs à
+   filet fin, une ombre à peine posée) et UN accent. Les états (bon,
+   alerte, mauvais) et les séries gardent leur sens : les séries restent
+   distinctes deux à deux, y compris pour un œil qui confond le rouge et le
+   vert, et lisibles à 3:1 au moins sur le panneau — en clair comme en
+   sombre, le sombre ayant ses propres pas (pas une inversion). Contrastes
+   sur le panneau : encre 17:1 (clair) et 16:1 (sombre), gris 4,8:1 et
+   7:1, accent et états 4,5:1 au moins.
+
+   Le sombre s'écrit sous DEUX sélecteurs, identiques : celui du système
+   (Auto), et celui du choix « Sombre » du menu du compte, que le core pose
+   sur <html data-theme="dark"> (core/web/theme.js). Un jeton changé en
+   sombre se change dans les deux blocs.
+
+   Ce que l'agent change : l'accent (et --accent-fond, --accent-encre) et
+   les séries, si l'entreprise a une charte — vérifier alors le contraste
+   et la séparation des séries ; le reste suit. Le logo, lui, se pose par
+   `python3 -m core.marque_core poser <image>`. */
+
+:root {
+  color-scheme: light;
+  --police: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --police-titre: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --police-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --num-poids: 650;
+  --radius: 8px;
+  --rayon-carte: 12px;
+  --rail-largeur: 248px;
+
+  /* Les surfaces et les encres. */
+  --bg: #f7f7f8;
+  --rail-fond: #ffffff;
+  --panel: #ffffff;
+  --panel2: #f4f4f5;
+  --border: #e4e4e7;
+  --separateur: #efeff1;
+  --text: #18181b;
+  --texte-2: #3f3f46;
+  --muted: #71717a;
+  --accent: #4f46e5;
+  --accent-encre: #ffffff;
+  --encre-sur-accent: var(--accent-encre);
+
+  /* Les états, et leurs fonds. */
+  --good: #15803d;
+  --warn: #b45309;
+  --bad: #dc2626;
+  --perime: var(--warn);
+  --accent-fond: #eef2ff;
+  --good-fond: #ecfdf3;
+  --warn-fond: #fffbeb;
+  --bad-fond: #fef2f2;
+  --warn-vif: #d97706;
+
+  /* Les segments (sous-onglets, vues, apparence) et les ombres. */
+  --segment-fond: #efeff1;
+  --segment-actif: #ffffff;
+  --segment-ombre: 0 1px 3px -1px rgba(24, 24, 27, 0.1), 0 0 0 1px rgba(24, 24, 27, 0.05);
+  --ombre-carte: 0 1px 1px rgba(24, 24, 27, 0.03), 0 2px 4px -1px rgba(24, 24, 27, 0.05);
+  --ombre-flottante: 0 2px 6px -2px rgba(24, 24, 27, 0.08), 0 14px 32px -12px rgba(24, 24, 27, 0.2);
+  --ombre: var(--ombre-carte);
+
+  /* Facultatifs du core (repli sur --serie-* et --warn sinon). */
+  --bleu: #15739b;
+  --bleu-clair: #4a8ee6;
+  --corail: #d0662f;
+  --violet: #7b5bc0;
+  --orange: #c07a12;
+
+  /* Séries — l'ordre est fixe : une série garde sa couleur quand une autre
+     disparaît. La palette PROPRE au gabarit (jamais la charte d'une
+     instance), choisie pour se distinguer entre elles et sur le panneau —
+     3:1 au moins, en clair comme en sombre : à remplacer par la charte du
+     client. */
+  --serie-1: #15739b;
+  --serie-2: #d0662f;
+  --serie-3: #2f9a73;
+  --serie-4: #7b5bc0;
+  --serie-5: #c0457a;
+  --serie-6: #a8820e;
+  --serie-7: #4a8ee6;
+  --serie-8: #5f8f2a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #09090b;
+    --rail-fond: #0e0e11;
+    --panel: #131316;
+    --panel2: #1b1b1f;
+    --border: #27272a;
+    --separateur: #1f1f23;
+    --text: #f4f4f5;
+    --texte-2: #d4d4d8;
+    --muted: #a1a1aa;
+    --accent: #818cf8;
+    --accent-encre: #0b0b1e;
+
+    --good: #4ade80;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --accent-fond: #1c1d3a;
+    --good-fond: #0f2a1a;
+    --warn-fond: #2a2110;
+    --bad-fond: #2c1414;
+    --warn-vif: #f59e0b;
+
+    --segment-fond: #1b1b1f;
+    --segment-actif: #2a2a30;
+    --segment-ombre: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --ombre-carte: none;
+    --ombre-flottante: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 22px 48px -16px rgba(0, 0, 0, 0.62);
+
+    --bleu: #2f93bf;
+    --bleu-clair: #5594e0;
+    --corail: #dd733d;
+    --violet: #9479dc;
+    --orange: #e3a54a;
+
+    --serie-1: #2f93bf;
+    --serie-2: #dd733d;
+    --serie-3: #39ab80;
+    --serie-4: #9479dc;
+    --serie-5: #d9608f;
+    --serie-6: #b38d22;
+    --serie-7: #5594e0;
+    --serie-8: #72993c;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #09090b;
+  --rail-fond: #0e0e11;
+  --panel: #131316;
+  --panel2: #1b1b1f;
+  --border: #27272a;
+  --separateur: #1f1f23;
+  --text: #f4f4f5;
+  --texte-2: #d4d4d8;
+  --muted: #a1a1aa;
+  --accent: #818cf8;
+  --accent-encre: #0b0b1e;
+
+  --good: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --accent-fond: #1c1d3a;
+  --good-fond: #0f2a1a;
+  --warn-fond: #2a2110;
+  --bad-fond: #2c1414;
+  --warn-vif: #f59e0b;
+
+  --segment-fond: #1b1b1f;
+  --segment-actif: #2a2a30;
+  --segment-ombre: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --ombre-carte: none;
+  --ombre-flottante: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 22px 48px -16px rgba(0, 0, 0, 0.62);
+
+  --bleu: #2f93bf;
+  --bleu-clair: #5594e0;
+  --corail: #dd733d;
+  --violet: #9479dc;
+  --orange: #e3a54a;
+
+  --serie-1: #2f93bf;
+  --serie-2: #dd733d;
+  --serie-3: #39ab80;
+  --serie-4: #9479dc;
+  --serie-5: #d9608f;
+  --serie-6: #b38d22;
+  --serie-7: #5594e0;
+  --serie-8: #72993c;
+}
+:root[data-theme="light"] { color-scheme: light; }

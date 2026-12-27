@@ -1,0 +1,15 @@
+.git/
+.env
+.env.*
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.log
+.claude/
+.doctrine/
+demo/
+documents/
+deploy/
+docs/**/*.pdf
+.DS_Store

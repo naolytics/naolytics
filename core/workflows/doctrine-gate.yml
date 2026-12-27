@@ -1,0 +1,86 @@
+# MANAGED par doctrine-core — ne s'édite pas dans l'instance.
+# Le harnais (doctrine-gate) en CI : chaque push sur main est contrôlé
+# APRÈS coup. Le même moteur tourne AVANT chaque commit sur le poste
+# (core/hooks/pre-commit) ; ici, c'est le second regard, celui que personne
+# ne peut sauter. Doctrine : docs/method/methode.md.
+#
+# ZÉRO configuration : le moteur est VENDORÉ dans le repo (core/gate/,
+# managé par le châssis) — rien à cloner, aucun secret, aucune variable.
+#
+# LE VERDICT EST ADVISORY DE FAIT : le commit est déjà sur main, rien ne le
+# retient — mais un refus rend le commit ROUGE, visible de tous, et dit le
+# geste correct : un commit suivant qui répare, jamais un force-push (qui
+# rendrait le push suivant injugeable, voir ci-dessous).
+#
+# La base d'un push est le sommet de main AVANT la poussée
+# (github.event.before). Quand elle ne se compare pas — première poussée
+# de la branche (before à 40 zéros) ou force-push (before n'est plus un
+# ancêtre du sommet) — le harnais le DIT et sort 0 : on ne juge pas ce
+# qu'on ne peut pas comparer.
+#
+# ÉCHEC OUVERT : une erreur interne du harnais (sortie 2) avertit et laisse
+# passer — un garde-fou cassé ne bloque personne.
+name: doctrine-gate
+on:
+  push:
+    branches: [main]
+
+# Lire le dépôt suffit (le checkout). Le rouge du commit est posé par
+# Actions lui-même quand le travail échoue — aucun droit d'écriture.
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Tout l'historique : le diff d'un push (before...sha) peut couvrir
+          # plusieurs commits.
+          fetch-depth: 0
+
+      - name: Contrôler le push
+        # Les valeurs de l'événement passent par l'environnement, jamais
+        # interpolées dans le script : un nom de branche n'est pas du shell.
+        env:
+          BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          FORCED: ${{ github.event.forced }}
+          DELETED: ${{ github.event.deleted }}
+        run: |
+          if ! python3 -c "import core.gate.checks" 2>/dev/null; then
+            echo "::warning::doctrine-gate ne s'importe plus — push non contrôlé (échec OUVERT)"
+            exit 0
+          fi
+          zeros=0000000000000000000000000000000000000000
+          base="$BEFORE"; head="$HEAD_SHA"
+          if [ "$DELETED" = "true" ] || [ "$head" = "$zeros" ]; then
+            echo "doctrine-gate : suppression de branche — rien à juger"
+            exit 0
+          fi
+          if [ -z "$base" ] || [ "$base" = "$zeros" ]; then
+            echo "::warning::doctrine-gate : première poussée de main (before = 0…0) — aucune base de comparaison, impossible à juger"
+            exit 0
+          fi
+          # Le critère est l'ANCÊTRE, pas le drapeau `forced` : un force-push
+          # qui reste un fast-forward garde before comme ancêtre (jugeable), et
+          # before peut sortir de l'historique sans `forced` (branche recréée).
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null \
+             || ! git merge-base --is-ancestor "$base" "$head" 2>/dev/null; then
+            cause="force-push"; [ "$FORCED" = "true" ] || cause="base introuvable ou hors historique"
+            echo "::warning::doctrine-gate : $cause sur main — $base n'est plus un ancêtre de $head, le diff ne se calcule pas : impossible à juger. Relis ce commit à la main ; on ne pousse pas en force sur main"
+            exit 0
+          fi
+          set +e
+          python3 -m core.gate check --base "$base" --head "$head"
+          rc=$?
+          set -e
+          if [ "$rc" = "1" ]; then
+            echo "::error::doctrine-gate : refus sur un push — le commit est DÉJÀ sur main (verdict advisory de fait) : corrige par un commit suivant, jamais par un force-push"
+            exit 1
+          fi
+          if [ "$rc" != "0" ]; then
+            echo "::warning::doctrine-gate en erreur interne (sortie $rc) — passage en échec OUVERT"
+          fi
+          exit 0

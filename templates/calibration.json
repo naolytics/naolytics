@@ -1,0 +1,13 @@
+{
+  "compute": "bi.kpis:compute_for_calibration",
+  "tolerance_default": 0.005,
+  "kpis": [
+    {
+      "key": "ca_mensuel",
+      "params": {"month": "2026-06"},
+      "expected": 123456.78,
+      "tolerance": 0.001,
+      "note": "EXEMPLE à remplacer par tes KPI mesurés par deux chemins : un chiffre daté, sa période, sa tolérance. Le rejeu tourne chaque nuit et avant chaque descente du core ; une dérive fait revenir la descente en arrière."
+    }
+  ]
+}

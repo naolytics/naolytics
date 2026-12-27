@@ -1,0 +1,42 @@
+# Le worker SEUL — la même application que deploy/app.yaml, sans le web.
+# Un RECOURS : à l'étape 2 de l'installation, le web et le worker se
+# déploient ensemble (deploy/app.yaml, `plan --web`). Cette spécification
+# sert quand le web doit attendre : la synchro à heure fixe et le
+# rendez-vous du core, avec un oui explicite du client et son coût mensuel.
+# Le web, payant lui aussi, n'existe pas encore : aucun service, aucune
+# porte.
+#
+# Créer : `python3 -m core.deploy_core plan` (la spec que l'hébergeur
+# valide, son coût, son empreinte), puis `appliquer --plan <l'empreinte>`
+# avec le oui du client — l'identifiant
+# de l'application s'écrit dans .doctrine.json (`deploiement.app_id`).
+# Ce que l'agent change avant, dans .doctrine.json (`deploiement`) : `depot`
+# (la forge de l'entreprise), `region` (celle du cluster), `taille` — les
+# mêmes que dans deploy/app.yaml.
+#
+# Le web s'ajoute ensuite à CETTE application, pas à une seconde :
+# `python3 -m core.deploy_core plan --web` part de la spec en service (qui
+# porte les variables posées dans la console), y ajoute le service web et
+# sa règle d'entrée ; `appliquer --plan <l'empreinte> --web` l'envoie.
+#
+# Les secrets du worker ({worker} et {les deux} dans .env.example) se posent
+# au NIVEAU DE L'APP, jamais ici. Le bloc `workers` est celui de
+# deploy/app.yaml, à l'identique : qui change l'un change l'autre.
+
+name: "{{INSTANCE}}-bi"
+region: fra
+
+workers:
+  - name: worker
+    github:
+      repo: "<organisation>/{{INSTANCE}}-bi"
+      branch: main
+      deploy_on_push: true
+    dockerfile_path: deploy/Dockerfile
+    run_command: python -m etl.scheduler
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    envs:
+      - key: SYNC_DAILY_HOUR_UTC
+        scope: RUN_TIME
+        value: "4"

@@ -1,0 +1,8 @@
+{
+  "_": "Le seul fichier de réglage de l'instance (docs/00-instance.md dit le reste). conn_factory : module:fonction rendant LA connexion de l'instance (pymysql DictCursor, une par fil, réutilisée) — le socle, le rejeu, la télémétrie et le rapport la partagent ; kpi_glob : le dossier des modules KPI ; freshness_source : la source critique dont la fraîcheur se mesure dans run_log (absente : seul le compteur d'échecs alerte) ; meta_db et meta_prefix : la base et le préfixe des tables de métadonnées, si ce n'est pas etl_meta sans préfixe — un nom qui se prouve sur le cluster (SHOW DATABASES) avant d'être posé ; profils : les niveaux de droits, un utilisateur SQL non nominatif chacun, dont l'URL vit dans la variable url_env — le web (comptes) et le MCP lisent la même liste ; control_plane : facultatif, seulement pour viser un control plane de développement (null désactive tout envoi).",
+  "conn_factory": "bi.cache:_conn",
+  "kpi_glob": "bi/kpis/",
+  "profils": {
+    "standard": {"url_env": "BI_DB_STANDARD", "label": "lecture — couche modélisée"}
+  }
+}

@@ -1,0 +1,96 @@
+# La spécification App Platform du cockpit de {{ENTREPRISE}} — deux
+# composants sur la même image (deploy/Dockerfile) :
+#   web    : le cockpit et le MCP (bi.server), sondé sur /healthz ;
+#   worker : la synchro et le rendez-vous du core (python -m etl.scheduler).
+#
+# Le web et le worker se déploient ENSEMBLE, à l'étape 2 de l'installation,
+# avant la première source : c'est cette spécification. Le worker seul
+# (deploy/app-worker.yaml, la même application sans le web) reste un
+# recours ; le web s'y ajoute alors par le bloc `services` ci-dessous,
+# reporté dans la spec en service.
+#
+# L'ASSISTANT construit cette spécification et l'envoie, sans fichier de
+# travail ni valeur affichée (`python3 -m core.deploy_core plan --web`, puis
+# `appliquer --plan <l'empreinte que plan imprime> --web` avec le oui du
+# client sur le coût, puis `suivre`) : il
+# part de la spec EN SERVICE — une spec envoyée REMPLACE celle en service,
+# et les variables posées dans la console (les secrets, chiffrés) n'existent
+# que dans celle-ci —, y ajoute les variables de .env.example au niveau de
+# l'app, le service web et la règle d'entrée ci-dessous. Ce fichier reste
+# la référence de ce qu'il construit ; doctl, un recours.
+#
+# LES SECRETS se posent au NIVEAU DE L'APP (Settings → App-Level Environment
+# Variables), JAMAIS déclarés ici, même vides : une clé déclarée sans valeur
+# au niveau d'un composant est créée VIDE et ÉCRASE la valeur de l'app. La
+# liste complète, avec le composant qui en a besoin, est .env.example
+# ([secret] / [config], {web} / {worker} / {les deux}). DOCTRINE_ADMIN_DB_URL
+# ne se déploie jamais : elle ne sert qu'au poste.
+#
+# Ce que l'agent change à l'étape 2 : `github.repo` (la forge de
+# l'entreprise), la région (celle du cluster de la base), la taille des
+# instances, le domaine — pour l'assistant, dans .doctrine.json
+# (`deploiement` : `depot`, `region`, `taille`, `domaine`). La taille et son
+# prix se lisent chez l'hébergeur au moment du oui (`plan` les dit).
+
+name: "{{INSTANCE}}-bi"
+region: fra
+
+services:
+  - name: web
+    github:
+      repo: "<organisation>/{{INSTANCE}}-bi"
+      branch: main
+      deploy_on_push: true
+    dockerfile_path: deploy/Dockerfile
+    http_port: 8080
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    health_check:
+      http_path: /healthz
+    # La porte du web : les comptes, toujours — le socle les monte, aucune
+    # variable ne les arme ni ne les désarme. Le premier compte (un
+    # superadmin) se crée EN LIGNE, une fois ce service actif, par le lien
+    # d'ouverture, émis depuis le poste (`.venv/bin/python -m
+    # core.comptes_core ouverture --url https://<adresse du cockpit>` : un
+    # seul usage, une heure). Le web démarre donc sur une base sans aucun
+    # compte, et rien ne s'y crée sans le code du lien ; sur des comptes
+    # dont aucun superadmin n'entre, il refuse de démarrer (un nouveau
+    # déploiement laisse le précédent en service ; le redémarrage de celui
+    # qui sert reste coupé).
+    # Aucune variable de porte : deploy_core appliquer retire de l'app toute
+    # variable que plus rien ne lit (secret.OBSOLETES).
+
+workers:
+  - name: worker
+    github:
+      repo: "<organisation>/{{INSTANCE}}-bi"
+      branch: main
+      deploy_on_push: true
+    dockerfile_path: deploy/Dockerfile
+    run_command: python -m etl.scheduler
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    envs:
+      - key: SYNC_DAILY_HOUR_UTC
+        scope: RUN_TIME
+        value: "4"
+
+# L'ENTRÉE : sans règle, le service web ne reçoit aucune requête — la
+# plateforme ne lui envoie le domaine que si une règle le vise. L'assistant
+# la pose quand il ajoute le web à une application worker.
+ingress:
+  rules:
+    - component:
+        name: web
+      match:
+        path:
+          prefix: /
+
+# LE DOMAINE de l'entreprise, quand le cockpit en a un (l'assistant l'ajoute
+# depuis `deploiement.domaine`) : un CNAME vers l'adresse par défaut de
+# l'application (<app>.ondigitalocean.app) — reference/deploiement.md dit
+# l'ordre, et le cas d'un domaine derrière Cloudflare.
+# domains:
+#   - domain: <domaine du cockpit>
+#     type: PRIMARY
+#     minimum_tls_version: "1.2"
