@@ -91,7 +91,7 @@ _exec = db_core.executer
 
 def ensure_schema(conn_factory, meta_db=None):
     for stmt in DDL:
-        _exec(conn_factory, stmt.format(
+        db_core.creer_table(conn_factory, stmt.format(
             t_sync_health=_t("sync_health", meta_db),
             t_cycle_log=_t("cycle_log", meta_db)))
 

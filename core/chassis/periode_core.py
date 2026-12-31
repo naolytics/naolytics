@@ -7,7 +7,7 @@ mécanismes — et un seul :
 - une carte MENSUELLE porte TOUS ses mois (`"periode": True` et `mois` dans
   sa charge, alignés sur `labels`, les valeurs des séries ou les lignes) : le
   navigateur la DÉCOUPE, sans serveur. Son module la déclare
-  `"periode": "mensuel"` dans `KPIS`, pour que le cockpit pose la barre ;
+  `"periode": "mensuel"` dans `KPIS`, pour que le cockpit pose le bouton ;
 - toute autre carte est PÉRIODIQUE (`@periode_core.periodique`) : elle se
   CALCULE pour des bornes (`ctx["periode"]` = (début, fin), mois AAAA-MM
   inclus). Sans bornes, elle rend sa valeur CANONIQUE — celle que le cache,
@@ -15,7 +15,7 @@ mécanismes — et un seul :
   plein, le mois en cours pour un solde, ou ce que déclare `canonique=` — et
   elle y joint ses VARIANTES, une par raccourci du sélecteur
   (`variantes["début:fin"]`) : changer de période est immédiat. Une autre
-  période (« Personnalisé », une carte lourde sans variantes) se demande au
+  période (« Choisir les mois », une carte lourde sans variantes) se demande au
   socle : `GET /api/periode/kpi/{clé}?debut=…&fin=…`.
 
 Pourquoi deux mécanismes : une série de mois se découpe sans recalcul — elle
@@ -76,11 +76,11 @@ from datetime import date, timedelta
 
 from . import db_core
 
-# Les raccourcis du sélecteur, dans l'ordre de la barre. « Personnalisé »
+# Les raccourcis du sélecteur, dans l'ordre de sa liste. « Choisir les mois »
 # appartient au navigateur seul : ses bornes ne se précalculent pas.
 PRESETS = [("mois", "Dernier mois"), ("3m", "3 mois"), ("6m", "6 mois"), ("12m", "12 mois"),
-           ("prochains", "3 prochains mois"), ("ouverture", "Depuis le début de l'activité"),
-           ("annee", "Année en cours"), ("exercice", "L'exercice")]
+           ("annee", "Année en cours"), ("exercice", "L'exercice"),
+           ("ouverture", "Depuis le début de l'activité"), ("prochains", "3 prochains mois")]
 NOMS = tuple(nom for nom, _ in PRESETS)
 # Le raccourci d'un lecteur qui arrive, quand le calendrier n'en déclare pas :
 # douze mois se lisent d'un coup d'œil, et une carte mensuelle y garde sa forme.
@@ -217,8 +217,8 @@ def libelle(debut, fin):
 def calcul_rate(e, debut, fin):
     """Ce qu'une carte dit d'une période dont le calcul a levé : quoi faire,
     et la classe de l'erreur — jamais son message, qui va au journal."""
-    return ("ce chiffre n'a pas pu être calculé sur %s — à faire : cliquer sur « Recalculer » dans "
-            "le menu ⋯ de la carte ; si cela ne suffit pas, prévenir la personne qui maintient "
+    return ("ce chiffre n'a pas pu être calculé sur %s — à faire : cliquer sur son titre, puis sur "
+            "« Recalculer » ; si cela ne suffit pas, prévenir la personne qui maintient "
             "l'installation (%s)" % (libelle(debut, fin), type(e).__name__))
 
 
@@ -249,7 +249,7 @@ def couverture(mois, debut, fin):
     — la règle du cockpit (`periodeCouverture`, core.js : sa note sous un
     rendu, le TOTAL du type `mensuel`), un seul nombre pour la même charge.
     Le core propose lui-même des périodes plus longues qu'une charge
-    (« Depuis le début de l'activité », « Personnalisé », une année en
+    (« Depuis le début de l'activité », « Choisir les mois », une année en
     partie à venir) : sans ce compte, la somme de ses mois passerait pour
     celle de toute la période."""
     servis = sorted({m for m in (mois or ()) if est_mois(m) and debut <= m <= fin})
@@ -594,7 +594,7 @@ def avec_mois(ctx):
 def bornes_defaut(ctx=None, cal=None):
     """(début, fin) du raccourci par défaut (`raccourci_defaut`) — les bornes
     CANONIQUES d'un KPI en SQL qui suit la période : sa valeur sans période
-    (le cache, la carte hors d'une barre, l'essai, la preuve) est celle que
+    (le cache, une page sans période, l'essai, la preuve) est celle que
     le lecteur trouve en arrivant. Un `ctx` sans mois prend ceux du jour
     (`contexte_du_jour`)."""
     ctx = avec_mois(ctx)
@@ -827,7 +827,7 @@ def decouper(data, debut, fin):
     # Une ligne TOTAL sans mois (précalculée sur TOUS les mois) ne survit pas à
     # une découpe qui retire des mois, ni à une période qui commence avant le
     # premier mois de la charge (« Depuis le début de l'activité »,
-    # « Personnalisé ») : elle mentirait sur la période — elle ne somme que
+    # « Choisir les mois ») : elle mentirait sur la période — elle ne somme que
     # les mois portés.
     rows = data.get("rows")
     premier = min((m for m in data["mois"] if isinstance(m, str) and m), default=None)

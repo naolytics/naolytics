@@ -13,7 +13,8 @@ Ce module montre la forme d'un module KPI du cockpit, rien de plus :
   qui voit la carte, sous un compte (les comptes sont toujours la porte) ;
 - `PLACEMENT` : où les cartes s'affichent, `(onglet, sous-onglet, section,
   [clés], rang)` ;
-- `EXPLICATION` : le sens de chaque chiffre (« Comprendre ce chiffre »).
+- `EXPLICATION` : le sens de chaque chiffre (« Comment on le calcule », dans
+  son panneau).
 
 LA PÉRIODE. Chaque carte suit le sélecteur de période du cockpit
 (`core/periode_core.py`, docs/method/methode.md § 9), par l'un de deux
@@ -119,7 +120,7 @@ def activite_mois(ctx):
     # toutes les variantes (`P.memo`). Ce que la carte a LU, ce sont les mois
     # pleins de la période où la source a des données — son premier mois,
     # même entamé, compris : une période qui commence avant elles
-    # (« Personnalisé », « Depuis le début de l'activité ») le dit par
+    # (« Choisir les mois », « Depuis le début de l'activité ») le dit par
     # `P.portee` (« … mois de la période sans chiffre réel »), au lieu d'annoncer
     # toute la période.
     premier, premier_plein = P.memo(ctx, "premiers_mois", premiers_mois)

@@ -46,8 +46,9 @@ moitié pleine. La version s'enregistre juste avant l'échange. Une
 reconstruction qui échoue garde l'ancienne table, et chaque chiffre tiré
 d'elle le dit (`lues_par`). Une seule écriture à la fois par table (`_seule`),
 sous un verrou dont le nom ne se devine pas (`_nom_du_verrou`). Le commentaire
-de la table la marque (`MARQUE`) : une table de l'entrepôt qui porterait ce nom
-sans cette marque ne se remplace pas, et ne se supprime pas.
+de la table la marque (`MARQUE`, ou l'ancienne : `MARQUES`) : une table de
+l'entrepôt qui porterait ce nom sans marque ne se remplace pas, et ne se supprime
+pas.
 
 **Les limites** : `LIGNES_MAX` lignes, `COLONNES_MAX` colonnes,
 `OCTETS_MAX` octets et `DUREE_S` secondes par table, `TABLES_MAX` tables,
@@ -96,7 +97,7 @@ VERROU_S = 15
 # Une lecture dure 170 secondes au plus (`db_core.open_conn`) : un retrait attend qu'elle finisse.
 RETRAIT_S = 200
 COLLATION = "utf8mb4_unicode_ci"
-MARQUE = visibilite_core.MARQUE_CALCULEE
+MARQUE, MARQUES = visibilite_core.MARQUE_CALCULEE, visibilite_core.MARQUES_CALCULEES
 # Les champs qu'un refus nomme en tête (`server_core.champ_refuse`).
 CHAMPS_REFUS = ("nom", "titre", "description", "requete", "dans", "version", "plafond", "auteur",
                 "porte", "raison")
@@ -207,7 +208,7 @@ def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     adresses = {"tables_calculees": _t("tables_calculees", meta_db, dialect),
                 "tables_calculees_etat": _t("tables_calculees_etat", meta_db, dialect)}
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(**adresses))
+        db_core.creer_table(conn_factory, stmt.format(**adresses))
 
 
 # ── ce que la base en garde ─────────────────────────────────────────────────
@@ -854,7 +855,7 @@ def _existe(conn, base, table):
                         "AND table_name=%s", (base, table))
     if marque is None:
         return False
-    if champs_core._en_texte(marque) != MARQUE:
+    if champs_core._en_texte(marque) not in MARQUES:
         raise ValueError("nom : une autre table de l'entrepôt s'appelle déjà %s — à faire : un "
                          "autre nom" % table)
     return True
@@ -1352,7 +1353,8 @@ def _menage(conn_factory, meta_db, dialect):
     """Retire ce qu'une construction interrompue a laissé : une table de
     passage, que plus personne ne remplit."""
     for r in _exec(lambda: _badge(conn_factory), "SELECT table_schema AS b, table_name AS t FROM "
-                   "information_schema.tables WHERE table_comment=%s", (MARQUE,), fetch="all"):
+                   "information_schema.tables WHERE table_comment IN (%s, %s)", MARQUES,
+                   fetch="all"):
         base, table = champs_core._en_texte(r["b"]), champs_core._en_texte(r["t"])
         if not visibilite_core.de_passage(table):
             continue

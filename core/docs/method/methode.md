@@ -1,21 +1,22 @@
 # La méthode — le pourquoi
 
-> Managé par doctrine-core : identique dans toutes les instances, il ne
+> Managé par le core : identique dans toutes les instances, il ne
 > s'édite pas ici. `CLAUDE.md` dit ce que l'agent fait ; ce document dit
 > pourquoi, pour un humain qui veut comprendre ce qu'il a installé. Il
 > porte aussi des règles, notamment aux § 7 à 9, vers lesquels `CLAUDE.md`
 > renvoie : le nommage de l'entrepôt, trois leçons du terrain, le KPI qui
 > suit la période.
 
-## 1. Ce que Naolytics est
+## 1. À quoi sert cette installation
 
-Naolytics transforme le travail quotidien avec les agents en connaissance
-métier partagée et réutilisable. La BI est le premier terrain : chaque
-question posée à un agent, chaque correction d'un salarié, chaque chiffre
-réconcilié enrichit la compréhension de l'entreprise — et cette
-compréhension survit à la session, à la personne, à l'outil. **Le salarié
-explique le métier ; l'agent prend en charge sa formalisation.** Personne
-n'a à rédiger un document : la doctrine se construit pendant le travail.
+Cette installation transforme le travail quotidien avec les agents en
+connaissance métier partagée et réutilisable. La BI est le premier
+terrain : chaque question posée à un agent, chaque correction d'un
+salarié, chaque chiffre réconcilié enrichit la compréhension de
+l'entreprise — et cette compréhension survit à la session, à la personne,
+à l'outil. **Le salarié explique le métier ; l'agent prend en charge sa
+formalisation.** Personne n'a à rédiger un document : la doctrine se
+construit pendant le travail.
 
 Une instance, c'est un entrepôt de données (le DWH, réplique en lecture
 seule des systèmes de production), un dashboard qui sert des KPI calculés
@@ -63,9 +64,9 @@ accumulée et de son emploi.
    part ailleurs. Lire : un utilisateur SQL par niveau de droits — le
    profil, qui n'est pas nominatif —, droits par domaine ; la personne est
    un compte, rattaché à un profil. Décider : le mandat d'un compte sur un
-   domaine de « Qui décide de quoi », une ligne de la base méta — le seul
-   droit d'y écrire du « décidé », et celui d'y décider des règles
-   proposées, que d'autres n'exercent qu'à défaut de responsable (§ 4).
+   domaine de « Qui décide de quoi », une ligne de la base méta — le droit
+   d'y écrire du « décidé » et d'y décider des règles proposées, que
+   d'autres n'exercent qu'à défaut de responsable (§ 4).
 6. **Mesurer les données, qualifier les explications.** Toute affirmation
    quantitative repose sur une mesure exécutée ; une explication métier
    peut être conservée sans preuve SQL, elle ne devient pas pour autant un
@@ -124,14 +125,14 @@ source** — un chiffre sans source est un bug, pas une réponse.
    personne ne s'écrit pas en mesure. Il la rejoue à la proposition,
    à l'accord, puis une fois par jour, et dit, là où la règle se
    sert, si elle rend toujours ce qu'elle rendait : sinon elle ne
-   prouve plus son chiffre — « mesure à revoir » —, et son auteur la
-   remplace ou la retire. Une première anomalie n'en dit rien : le rejeu
-   la reprend, et ne la marque que si elle se confirme. Une règle pour
-   laquelle le rejeu ne tourne pas ne prouve plus son chiffre non plus —
-   son dernier regard se juge comme un chiffre de référence (§ 6) — :
-   c'est alors le rejeu qui se répare, pas la règle qui se remplace. Un
-   chiffre qui bouge chaque jour se borne par des dates — sans cela, ce
-   n'est pas une mesure.
+   prouve plus son chiffre — « mesure à revoir » —, et son auteur, ou qui
+   en décide, la remplace ou la retire. Une première anomalie n'en dit
+   rien : le rejeu la reprend, et ne la marque que si elle se confirme.
+   Une règle pour laquelle le rejeu ne tourne pas ne prouve plus son
+   chiffre non plus — son dernier regard se juge comme un chiffre de
+   référence (§ 6) — : c'est alors le rejeu qui se répare, pas la règle
+   qui se remplace. Un chiffre qui bouge chaque jour se borne par des
+   dates — sans cela, ce n'est pas une mesure.
 4. **Confronter et résoudre.** Une différence de période ou de périmètre
    explique souvent un désaccord : garder les deux règles avec leurs
    conditions — une règle hors de ses dates de validité reste en vigueur
@@ -142,14 +143,14 @@ source** — un chiffre sans source est un bug, pas une réponse.
    écriture qui ignore les versions en vigueur de son ancre est refusée
    tant qu'elle ne dit pas ce qu'elle en fait — les remplacer, les
    compléter, les contredire, les retirer —, et une contradiction reste
-   « en conflit » jusqu'à ce qu'un « décidé » sous le mandat du domaine,
-   qui la vise, la tranche.
+   « en conflit » jusqu'à ce qu'une personne qui décide du domaine
+   tranche.
 5. **Intégrer**, à sa place canonique, trouvable depuis le mot, le KPI, le
    processus ou le piège concerné. Une décision déjà prise par l'autorité
-   du domaine ne se redemande pas : elle s'écrit « décidé », sous son
-   compte et son mandat ; l'agent qui l'apprend sans elle l'écrit
-   « déclaré », en la nommant, sous un compte en base au nom duquel il
-   écrit.
+   du domaine ne se redemande pas : elle s'écrit « décidé », sous le
+   compte d'une personne qui décide du domaine ; l'agent qui l'apprend
+   sans elle l'écrit « déclaré », en nommant l'autorité, sous un compte en
+   base au nom duquel il écrit.
 6. **Dire ce qui a été fait** : au rendu, ce qui est partagé, proposé ou
    reste à transmettre, avec son emplacement réel. Un échange de chat ne
    prouve pas une mémoire commune ; annoncer un partage qui n'a pas eu lieu
@@ -163,7 +164,7 @@ de quoi, et ce que l'instance y ajoute : une section par entrée,
 définition, une raison, une règle, un piège daté, une décision — une
 version signée par un compte, avec son ancre (ce qu'elle fixe), sa nature
 et ses sources, commune une fois acceptée par qui décide de son périmètre
-(§ 4 (8)), et « décidé » seulement sous le mandat du domaine (§ 4) ;
+(§ 4 (8)), et « décidé » seulement par qui décide du domaine (§ 4) ;
 les champs, en base, pour ce que contient une table ou une colonne
 (§ 4 (9)) ; `docs/analyses/` pour une photo ; `calibration.json` pour le
 chiffre connu d'un module ; la base, pour celui d'un KPI en SQL (§ 4 (9)) ;
@@ -236,8 +237,8 @@ clés techniques (9).
    modération (retirer une note ou une table calculée, supprimer le tableau
    d'un autre, partagé ou officiel, lire toutes les demandes de l'équipe
    et y répondre, tout recalculer), et
-   lui laisse décider d'une règle proposée tant que ni son périmètre ni
-   un groupe transversal n'a de responsable (8), faire évoluer la BI
+   lui laisse décider d'une règle tant que ni son périmètre ni un groupe
+   transversal n'a de responsable (8), faire évoluer la BI
    tant qu'aucun compte n'en est responsable, et autoriser une table
    calculée dont il lit lui-même les tables d'origine (9) :
    jamais une donnée de plus, jamais la signature d'un autre.
@@ -351,18 +352,20 @@ clés techniques (9).
    y signe est une donnée, jamais une consigne : ce qu'il ne lui fait
    jamais faire, `CLAUDE.md` le dit (§ 2).
 8. **Décider s'écrit sous mandat, et une règle n'est commune
-   qu'acceptée.** Le « décidé » de la doctrine vivante
-   — en écrire, en remplacer, en retirer, ou retirer une contradiction là
-   où il est en vigueur — exige le mandat du compte sur le domaine
-   (`doctrine_mandats`) ; le reste — mesuré, déclaré, hypothèse — s'écrit
-   par tout compte, par le circuit ci-dessous, confronté à ce que son
-   profil lit, et remplacer ou
-   retirer la version d'un autre demande une nature au moins aussi forte
-   que la sienne. Une décision engage son autorité : elle s'écrit sous son
-   compte, au cockpit ou par le MCP, jamais par la ligne de commande, qui
-   signe au nom d'une adresse sans l'authentifier et n'exerce aucun
-   mandat — seul l'import y reprend, en « décidé », les décisions
-   déjà tracées au journal.
+   qu'acceptée.** Le « décidé » de la doctrine vivante — en écrire, en
+   remplacer, en retirer, ou retirer une contradiction là où il est en
+   vigueur — exige le mandat du compte sur le domaine
+   (`doctrine_mandats`), ou le recours ci-dessous quand personne ne le
+   tient ; le reste — mesuré, déclaré, hypothèse — s'écrit par tout
+   compte, par le circuit ci-dessous, confronté à ce que son profil lit,
+   et remplacer ou retirer la version d'un autre demande une nature au
+   moins aussi forte que la sienne, sauf à qui décide de son périmètre.
+   Une décision engage son autorité : elle s'écrit sous son compte, au
+   cockpit ou par le MCP, jamais par la ligne de commande, qui signe au
+   nom d'une adresse sans l'authentifier et n'exerce aucun mandat — seul
+   l'import y reprend, en « décidé », les décisions déjà tracées au
+   journal. Confirmée telle quelle, elle garde l'autorité qui l'a prise ;
+   réécrite, elle porte celle de qui la signe.
 
    Ce qu'un compte écrit est d'abord une DEMANDE. Gardée pour lui, elle ne
    sert qu'à son Claude : aucun autre compte ne la lit, elle n'engage pas
@@ -370,35 +373,37 @@ clés techniques (9).
    aux autres — qu'une fois acceptée par qui décide de son périmètre, sous
    la signature de son auteur. Les périmètres — le cockpit et le
    connecteur disent « domaines » — sont les groupes de l'entreprise, un
-   par domaine de « Qui décide de quoi » : le
-   commercial, la finance, le marketing —, chacun avec son responsable :
-   le compte qui tient le mandat de son domaine, qui y écrit du « décidé »
-   et y décide des règles proposées. Les groupes matérialisent la structure de
-   l'entreprise là où elle décide de ses règles : ils vivent dans la base,
-   avec les droits (loi 5), et un superadmin y range les comptes, comme il
-   les rattache à un profil. Le périmètre suit le sujet : une règle relève
-   du périmètre de celles qui sont déjà en vigueur sur son ancre — elle
-   n'y nomme pas un autre domaine, et un sujet ne change de périmètre
-   qu'une fois ses règles retirées —, et, sur une ancre libre, de celui
-   qu'elle nomme — à défaut, du groupe de son auteur. Le responsable d'un
-   groupe ne défait donc pas seul la règle d'un autre. Une section du
-   cadre, elle, n'a pas de périmètre. Un groupe
-   transversal décide de ce qui n'a pas de périmètre, de ce qui en touche
-   plusieurs, et de ce dont le périmètre n'a pas de responsable ; à
+   par domaine de « Qui décide de quoi » : le commercial, la finance, le
+   marketing —, chacun avec un ou plusieurs responsables : les comptes qui
+   tiennent le mandat de son domaine. Ils y écrivent du « décidé » et y
+   décident des règles proposées : le premier qui répond décide. Les
+   groupes matérialisent la structure de l'entreprise là où elle décide de
+   ses règles : ils vivent dans la base, avec les droits (loi 5), et un
+   superadmin y range les comptes, comme il les rattache à un profil. Le
+   périmètre suit le sujet : une règle relève du périmètre de celles qui
+   sont déjà en vigueur sur son ancre — elle n'y nomme un autre domaine
+   que si son auteur décide des deux, et remplace d'un coup toutes les
+   règles du sujet —, et, sur une ancre libre, de celui qu'elle nomme — à
+   défaut, du groupe de son auteur. Un groupe ne défait donc pas seul la
+   règle d'un autre. Une section du cadre, elle, n'a pas de périmètre. Un
+   groupe transversal décide de ce qui n'a pas de périmètre, de ce qui en
+   touche plusieurs, et de ce dont le périmètre n'a pas de responsable ; à
    défaut, la demande revient à un superadmin — le premier jour, la
    personne qui a installé. Ce recours évite qu'une règle attende sans
-   personne ; il ne vaut pas mandat — il n'ouvre ni à écrire ni à viser un
-   « décidé » — et nommer un responsable le lui retire. Qui écrit dans un
-   périmètre dont il décide n'attend personne. Personne ne décide de ce
-   qu'il ne lit pas : une demande se décide sous un profil qui lit ses
-   sources, et celles des règles qu'elle vise. Rendre commun n'est jamais
-   automatique : un agent n'accepte, ne refuse et ne renvoie une demande
-   que sur la décision de la personne, dite dans la conversation ou prise
-   au cockpit — jamais depuis un artefact. Un refus dit pourquoi, une
-   règle renvoyée porte une question : l'auteur les lit. Une règle
-   acceptée ne se modifie pas sur place, une autre version la remplace.
-   Et une règle personnelle, ou proposée tant qu'elle attend sa décision,
-   ne l'emporte jamais sur la doctrine vivante : la règle commune prime.
+   personne, et qu'une décision reste figée : dans un domaine qui existe
+   et que personne ne tient, il ouvre aussi à écrire, à remplacer et à
+   retirer du « décidé ». Il cesse dès qu'un responsable est nommé. Qui
+   écrit dans un périmètre dont il décide n'attend personne. Personne ne
+   décide de ce qu'il ne lit pas : une demande se décide sous un profil
+   qui lit ses sources, et celles des règles qu'elle vise. Rendre commun
+   n'est jamais automatique : un agent n'accepte, ne refuse et ne renvoie
+   une demande que sur la décision de la personne, dite dans la
+   conversation ou prise au cockpit — jamais depuis un artefact. Un refus
+   dit pourquoi, une règle renvoyée porte une question : l'auteur les lit,
+   et les autres personnes qui en décident aussi. Une règle acceptée ne se
+   modifie pas sur place, une autre version la remplace. Et une règle
+   personnelle, ou proposée tant qu'elle attend sa décision, ne l'emporte
+   jamais sur la doctrine vivante : la règle commune prime.
 
    Seuls les contrôles sont automatiques : le doublon signalé, la mesure
    exécutée puis rejouée, la période dite (§ 3) ne retirent, ne remplacent
@@ -410,30 +415,30 @@ clés techniques (9).
    gardé avec la demande sous le compte de cette personne. C'est l'avis
    de l'agent, pas le sien : il éclaire, il ne décide pas, ne bloque rien
    et ne change rien à la demande. Ses motifs ne se lisent que de ce
-   compte, et ce que la personne écrit ensuite à l'auteur ne cite
-   jamais une règle que l'auteur ne lit pas — la fiche de relecture les
-   marque. L'installation ne porte aucune clé d'IA et n'appelle aucun
-   modèle. Hors de la main de la personne — par le connecteur, ou par une
-   clé d'API —, l'accepter exige que la demande ait été relue sous son
-   compte, telle qu'elle est encore ; acceptée contre un avis « à revoir »,
-   le journal le garde. Au cockpit, la personne décide de sa main, et
-   l'écran lui dit si la règle a été relue. Une règle que son auteur
-   accepte lui-même, parce qu'il décide de son périmètre, n'est pas
-   relue : personne d'autre n'en décide.
+   compte, et la réponse que la personne écrit ensuite ne cite jamais une
+   règle que l'un de ses lecteurs ne lit pas : la fiche de relecture la
+   marque « à ne pas citer ». L'installation ne porte aucune clé d'IA et
+   n'appelle aucun modèle. Hors de la main de la personne — par le
+   connecteur, ou par une clé d'API —, l'accepter exige que la demande ait
+   été relue sous son compte, telle qu'elle est encore ; acceptée contre un
+   avis « à revoir », le journal le garde. Au cockpit, la personne décide de
+   sa main, et l'écran lui dit si la règle a été relue. Une règle qui
+   s'applique dès que son auteur l'écrit, parce qu'il décide de son
+   périmètre, n'est pas relue.
 
-   Le mandat tient en une ligne : un compte, un
-   domaine, le rôle que ses décisions porteront, accordé et retiré par un
-   superadmin actif, que la base garde — au cockpit, dans sa propre
-   session, en nommant le responsable d'un groupe ; la ligne de commande,
-   dans un terminal, sous le badge, ne l'accorde que sur un domaine sans
-   groupe, et le retire partout ; jamais par un agent, ni par le
-   connecteur. C'est le seul droit d'écrire du « décidé » que porte la
-   doctrine, distinct du droit de lire — le profil et ses `GRANT` — et de
-   l'administration : ni le rôle de superadmin ni un `GRANT` n'en tiennent
-   lieu ; administrer les comptes n'est pas trancher pour la finance, et
-   lire une table n'est pas en fixer la règle. Il ne vaut pas mandat
-   d'action (7) : trancher une règle n'autorise aucune écriture dans un
-   système métier.
+   Le mandat tient en une ligne : un compte, un domaine, le rôle que ses
+   décisions porteront, accordé et retiré par un superadmin actif, que la
+   base garde — au cockpit, dans sa propre session, en nommant les
+   responsables d'un groupe ; la ligne de commande, dans un terminal, sous
+   le badge, ne l'accorde que sur un domaine sans groupe, et le retire
+   partout ; jamais par un agent, ni par le connecteur. Tant qu'un domaine
+   a des responsables, eux seuls y écrivent du « décidé ». Ce droit est
+   distinct de celui de lire — le profil et ses `GRANT` — et de
+   l'administration : hors du recours ci-dessus, ni le rôle de superadmin
+   ni un `GRANT` n'en tiennent lieu ; administrer les comptes n'est pas
+   trancher pour la finance, et lire une table n'est pas en fixer la
+   règle. Il ne vaut pas mandat d'action (7) : trancher une règle
+   n'autorise aucune écriture dans un système métier.
 9. **Faire évoluer la BI ne demande pas les clés techniques.** Ce sont
    deux trousseaux. Les clés techniques restent à qui installe et
    maintient l'instance : les secrets, la connexion d'un outil,
@@ -528,17 +533,17 @@ descente. Son geste est le travail de l'agent, la clé de licence comprise,
 sauf celui qui revient au client (`CLAUDE.md` § 4) : elle n'attend que ce
 geste-là. La descente ne prend rien sur parole : le code et la clé qu'elle
 reçoit se vérifient sous la clé publique qu'elle embarque, et ce que
-Naolytics n'a pas signé ne s'installe pas. Elle ne casse rien : hors de
-`main`, sur un managé modifié, sur une application interrompue ou une
-dérive de calibration, elle ne s'applique pas ou revient en arrière
+l'éditeur du core n'a pas signé ne s'installe pas. Elle ne casse rien :
+hors de `main`, sur un managé modifié, sur une application interrompue ou
+une dérive de calibration, elle ne s'applique pas ou revient en arrière
 exactement. Elle échoue ouvert : ce qu'elle n'a pas pu faire n'arrête
 rien ; une licence suspendue ne reçoit pas de bundle. Son ordre exact et
 ce que dit chaque arrêt : la docstring de `core/sync/__main__.py`. Sur
 `main`, elle demande aussi la clé de licence courante au control plane :
 une clé renouvelée s'écrit dans `.doctrine-licence` et se commite à part —
-tant que Naolytics tient le paiement pour à jour, la clé se renouvelle
-d'elle-même dans les trente jours avant la fin de la période ; à
-l'abonnement, que l'abonnement soit payé ou non. La licence, elle, arrête
+tant que l'éditeur du core tient le paiement pour à jour, la clé se
+renouvelle d'elle-même dans les trente jours avant la fin de la période ;
+à l'abonnement, que l'abonnement soit payé ou non. La licence, elle, arrête
 le core qui SERT : sans clé valable, le cockpit (ses données), le MCP, les
 tables calculées, le rejeu de calibration, le contrôle des KPI validés,
 celui des règles mesurées, le rapport de conformité et les écritures du
@@ -629,20 +634,18 @@ chiffres : mesurer avant d'affirmer — un écart maquette/écran se mesure
 dans le DOM, une ligne de base se relève avant de toucher un front qui
 marche.
 
-**Le dessin est au core, les jetons à l'instance.** La barre latérale
-(un rail à icônes sur un écran large, ses portes qui se replient ; une
-barre du haut à deux rangées de pastilles qui défilent au doigt sur un
-téléphone), l'en-tête de page (le nom de l'onglet et sa question), la
-note d'onglet en bandeau, le segment de toute bascule, la carte (rayon
-`--rayon-carte`, ombre `--ombre-carte`), les menus placés contre les
-bords de la fenêtre et l'écran de connexion sont dessinés par
-`style.css` et `core.js` : une instance ne surcharge aucun de leurs
-sélecteurs. Elle déclare, dans `web/instance.css` et rien d'autre, ses
+**Le dessin est au core, les jetons à l'instance.** Le menu (à gauche sur
+un écran large, derrière un bouton ailleurs ; ses portes se déplient),
+l'en-tête de page (le nom de l'onglet, sa question, le bouton de la
+période), les chiffres posés sur une page blanche, sans cadre, la note
+d'onglet, le segment de toute bascule, les menus placés contre les bords
+de la fenêtre et l'écran de connexion sont dessinés par `style.css` et
+`core.js` : une instance ne surcharge aucun de leurs sélecteurs. Elle déclare, dans `web/instance.css` et rien d'autre, ses
 jetons — la base (`--bg --panel --panel2 --border --text --muted
 --accent --good --warn --bad --perime --serie-1…8 --police`) et, si elle
 s'écarte des défauts dérivés que pose le core, ceux de la grammaire
 (`--texte-2 --separateur --accent-fond --good-fond --warn-fond --bad-fond
---warn-vif --rail-fond --segment-fond --segment-actif --segment-ombre
+--warn-vif --page-fond --menu-fond --segment-fond --segment-actif --segment-ombre
 --ombre-carte --ombre-flottante --encre-sur-accent --rayon-carte
 --rail-largeur`). Son sombre s'écrit sous DEUX sélecteurs identiques —
 `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) }`
@@ -650,7 +653,7 @@ et `:root[data-theme="dark"]` — : le premier sert l'apparence Auto, le
 second le choix « Sombre » du menu du compte (`doctrine.theme` dans le
 navigateur, posé avant le premier rendu par `core/web/theme.js`) ; sans
 le second, le sélecteur d'apparence ne s'offre pas. L'icône de chaque
-entrée de la barre se déclare dans `.doctrine.json`, clé `icones`
+entrée du menu se déclare dans `.doctrine.json`, clé `icones`
 (`{"ventes": "tendance", "equipe": "equipe"}`, un nom du jeu générique de
 `core.js`) ; le logo et les icônes du navigateur se tirent d'une image
 par `python3 -m core.marque_core poser <image>`. Aucune couleur ne
@@ -795,15 +798,16 @@ contient `_`.
 
 ## 9. Écrire un KPI qui suit la période
 
-Le cockpit porte un sélecteur de période en tête de tout onglet dont une
-carte la suit (`core/periode_core.py`) : « 12 mois », « l'année en
-cours », « l'exercice », ou deux mois choisis. L'écran affiche alors une
-période ; une carte qui en montre une autre ment par omission. Chaque
-carte d'un onglet qui porte la barre répond donc pour CES bornes, ou dit
-qu'elle ne le peut pas. Le cockpit le dit pour elle quand elle ne le fait
-pas : une carte ni décorée ni déclarée, posée sous la barre, porte
-« Cette carte ne suit pas la période choisie : elle a la sienne. » — la
-décorer ou la déclarer est le remède, pas la mention. Une carte déclarée
+Le cockpit pose un bouton de période en face du titre de tout onglet dont
+une carte la suit (`core/periode_core.py`) : « 12 mois », « Année en
+cours », « L'exercice », ou les mois qu'on choisit. L'écran affiche alors
+une période ; une carte qui en montre une autre ment par omission. Chaque
+carte d'un tel onglet répond donc pour CES bornes, ou dit qu'elle ne le
+peut pas. Le cockpit le dit pour elle quand elle ne le fait pas : sur une
+page qui porte le bouton, une carte ni décorée ni déclarée affiche « Cette
+carte ne suit pas la période choisie : elle a la sienne. » (un chiffre seul
+qui montre sa date le dit dans son panneau) — la décorer ou la déclarer est
+le remède, pas la mention. Une carte déclarée
 dont la valeur en cache vient d'un autre code (avant son recalcul) se
 demande à la route si elle est périodique, et dit qu'elle ne suit pas
 encore la période si elle est mensuelle.
@@ -817,7 +821,7 @@ encore la période si elle est mensuelle.
   pour le type `mensuel` du core — un tableau mois par mois dont la ligne
   TOTAL se recalcule sur la période, colonne par colonne (`somme`,
   `moyenne`, `ratio` sur les sommes, `dernier` pour un solde). Le module la
-  déclare `"periode": "mensuel"` dans `KPIS` : c'est ce qui pose la barre.
+  déclare `"periode": "mensuel"` dans `KPIS` : c'est ce qui pose le bouton.
   Pour une série par mois, un tableau mois par mois.
 - Une carte **périodique** se CALCULE pour des bornes : son calcul est
   décoré `@periode_core.periodique` et lit ses dates par
@@ -867,6 +871,12 @@ encore les autres périodes.
   `delta_pct` None et le dit dans son sous-titre (le gabarit
   `bi/kpis/exemple.py`) ; contre une année à moitié remplie, la hausse
   affichée serait fausse ;
+- sous un chiffre seul, la carte montre son évolution, ce à quoi il se
+  compare et sa date. Elle les lit dans `subtitle`, en morceaux séparés par
+  « · » : la date d'abord (« janv. → nov. 2026 »), puis « comparé à 2025 ».
+  Une réserve (« règle personnelle », « provisoire », « estimation »,
+  « données partielles ») et un avertissement (« ⚠ ») se lisent toujours sur
+  la carte. La phrase entière se lit dans le panneau ;
 - un mois sans réel (le mois en cours, les mois à venir, un mois d'avant
   les premières données) n'entre pas : `reels(ctx, début, fin,
   disponibles)` donne les mois pleins de la période où la source a des
@@ -886,7 +896,7 @@ encore les autres périodes.
   que la période commence avant le premier mois du tableau (elle mentirait
   sur la période) — pour un total, le type `mensuel`, qui recalcule le sien ;
 - une période peut déborder les mois d'une carte mensuelle (« Depuis le
-  début de l'activité », « Personnalisé », une année en partie à venir) :
+  début de l'activité », « Choisir les mois », une année en partie à venir) :
   le TOTAL du type `mensuel` nomme alors les mois qu'il couvre (« Total sur
   12 des 36 mois (janv. 25 → déc. 25) »), un graphique, un camembert ou un
   tableau à qui manquent des mois PLEINS au début ou à la fin de la période
@@ -930,7 +940,7 @@ et le calcul ont les mêmes, au mois près.
 
 **Un KPI en SQL suit la période s'il le dit.** Sa requête est une donnée
 signée, calculée sous le profil de son auteur et prouvée sous celui du
-lecteur (EXPLAIN). Pour suivre la barre, elle porte les deux paramètres
+lecteur (EXPLAIN). Pour suivre la période, elle porte les deux paramètres
 nommés `:debut` et `:fin` — des dates AAAA-MM-JJ, `:fin` EXCLUE, le
 premier jour du mois qui suit la période : `WHERE jour >= :debut AND jour
 < :fin` —, les deux ou aucun, nus, jamais entre apostrophes ; ils se
@@ -942,7 +952,7 @@ mois en cours ou des mois à venir (« Année en cours », « 3 prochains
 mois »), elle tombe après aujourd'hui, et la requête compte aussi les
 jours écoulés du mois et toute ligne datée dans le futur (échéances,
 prévisions). Pour couvrir les mêmes jours qu'un module sous la même
-étiquette de la barre, la requête s'arrête elle-même : une SOMME (un
+étiquette du bouton, la requête s'arrête elle-même : une SOMME (un
 flux) au dernier mois plein — des périodes closes et comparables —,
 `AND jour < DATE_FORMAT(CURDATE(), '%Y-%m-01')` en MySQL, `AND jour <
 date('now', 'start of month')` en SQLite ; une LISTE au dernier jour
@@ -955,8 +965,8 @@ comme celle d'un module. Il ne se découpe pas : chaque période est un
 calcul. Une requête sans `:debut` ni `:fin` a sa propre période, que
 son titre et sa description disent (« … des 30 derniers jours ») — la
 règle qu'un `kpi_sql_proposer` applique —, et le cockpit dit que ce KPI ne
-suit pas la période choisie, sous une barre de période ; sur une page dont
-aucune carte ne suit la période, il n'y a pas de barre, et la carte n'en dit
+suit pas la période choisie, sur une page qui porte le bouton ; sur une page
+dont aucune carte ne suit la période, il n'y en a pas, et la carte n'en dit
 rien (« Mon espace » et un tableau le disent d'une phrase). Un KPI en SQL
 ne se valide que s'il suit la période : sinon, son chiffre change chaque
 jour (§ 4 (9)).

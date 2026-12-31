@@ -1,6 +1,6 @@
 """Les réglages et les adresses de l'entrepôt — le châssis (MANAGED par doctrine-core).
 
-Cinq choses, et tout le châssis les prend ICI :
+Six choses, et tout le châssis les prend ICI :
 
 - les **réglages** de l'instance, lus dans `.doctrine.json` (`reglages`,
   `racine`) ;
@@ -21,6 +21,9 @@ Cinq choses, et tout le châssis les prend ICI :
   `ph`, `table_absente` et `doublon`) : les instructions des moteurs sur la
   base méta passent par elle, sauf celles du cache, qui tient la fabrique
   (`cache_core`), et du journal du MCP ;
+- la **création** d'une table (`creer_table`) : elle lit la table, et ne la
+  crée que si elle manque. TOUTES les tables méta du châssis se créent par
+  elle, celles du cache et du MCP comprises : un test le tient ;
 - l'**inventaire des tables de la base méta**, en deux listes :
   `TABLES_META_SENSIBLES` (et `tables_meta_sensibles`, les mêmes noms sous
   le préfixe de l'instance), qu'aucun profil de lecture ne lit — la console
@@ -474,6 +477,67 @@ def table_absente(exc):
         return True
     s = str(exc).lower()
     return "no such table" in s or "doesn't exist" in s
+
+
+def _lecture_refusee(exc):
+    """Le badge n'a pas le droit de lire cette table (MySQL 1142, 1143)."""
+    args = getattr(exc, "args", ()) or ()
+    return bool(args) and args[0] in (1142, 1143)
+
+
+# Les secondes qu'une création de table attend un verrou (MySQL attend un an
+# par défaut). Moins que ce que la page de connexion attend sa réponse
+# (`CONNEXION_ATTENTE_MS`, core.js) : le serveur a le temps de dire la panne.
+CREATION_ATTENTE_S = 3
+_CREATION = re.compile(r"\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+"
+                       r"((?:`[^`]+`|\w+)(?:\.(?:`[^`]+`|\w+))?)", re.I)
+
+
+def creer_table(conn_factory, ddl):
+    """Joue un `CREATE TABLE IF NOT EXISTS` si la table manque, et rien si
+    une lecture la trouve. Une sauvegarde de la base (`LOCK INSTANCE FOR
+    BACKUP`, MySQL 8) laisse lire et écrire, mais retient toute création,
+    même celle d'une table qui existe : le cockpit s'y bloquait.
+
+    La table manque : sa création n'attend un verrou que `CREATION_ATTENTE_S`
+    secondes. Au-delà, elle le dit au journal du serveur et lève l'erreur de
+    la base (1205). La connexion retrouve ensuite son réglage.
+
+    Un badge qui n'a pas le droit de lire la table tente la création. Une
+    autre instruction (un index, que sqlite crée à part) se joue telle quelle."""
+    conn = conn_factory()
+
+    def jouer(sql):
+        return executer(lambda: conn, sql)
+    creation = _CREATION.match(ddl)
+    if creation is None:
+        return jouer(ddl)
+    table = creation.group(1)
+    try:
+        return jouer("SELECT 1 FROM %s LIMIT 0" % table)
+    except Exception as e:  # noqa: BLE001 — une panne n'est pas une table absente
+        if not (table_absente(e) or _lecture_refusee(e)):
+            raise
+    if dialecte(lambda: conn) == "sqlite":
+        return jouer(ddl)
+    try:
+        jouer("SET @core_attente = @@SESSION.lock_wait_timeout, SESSION lock_wait_timeout = %d"
+              % CREATION_ATTENTE_S)
+    except Exception:  # noqa: BLE001 — un réglage refusé n'empêche pas de créer la table
+        pass
+    try:
+        return jouer(ddl)
+    except Exception as e:  # noqa: BLE001 — dite au journal, puis relancée
+        if (getattr(e, "args", ()) or (None,))[0] == 1205:
+            print("[base] table %s non créée : la base est verrouillée depuis plus de %d s, "
+                  "sans doute par une sauvegarde" % (table.replace("`", ""), CREATION_ATTENTE_S),
+                  file=sys.stderr, flush=True)
+        raise
+    finally:
+        try:
+            jouer("SET SESSION lock_wait_timeout = @core_attente")
+        except Exception:  # noqa: BLE001 — la connexion est tombée, son réglage avec elle
+            pass
 
 
 def doublon(exc):

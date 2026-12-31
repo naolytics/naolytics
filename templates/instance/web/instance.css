@@ -5,9 +5,8 @@
    lit --text --muted --border --panel --panel2 --bg --accent --good --warn
    --bad --serie-1…8 (et --police, --grille, --texte-2) pour les
    graphiques. C'est le SEUL fichier du front où une couleur s'écrit en dur
-   (le harnais avertit ailleurs), et il ne porte QUE des jetons : la barre
-   latérale, l'en-tête de page, les cartes, la connexion sont dessinés par
-   le core.
+   (le harnais avertit ailleurs), et il ne porte QUE des jetons : le menu,
+   l'en-tête de page, les cartes, la connexion sont dessinés par le core.
 
    La palette : des neutres (un fond gris très clair, des panneaux blancs à
    filet fin, une ombre à peine posée) et UN accent. Les états (bon,
@@ -36,11 +35,9 @@
   --num-poids: 650;
   --radius: 8px;
   --rayon-carte: 12px;
-  --rail-largeur: 248px;
 
   /* Les surfaces et les encres. */
   --bg: #f7f7f8;
-  --rail-fond: #ffffff;
   --panel: #ffffff;
   --panel2: #f4f4f5;
   --border: #e4e4e7;
@@ -97,7 +94,6 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #09090b;
-    --rail-fond: #0e0e11;
     --panel: #131316;
     --panel2: #1b1b1f;
     --border: #27272a;
@@ -142,7 +138,6 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #09090b;
-  --rail-fond: #0e0e11;
   --panel: #131316;
   --panel2: #1b1b1f;
   --border: #27272a;

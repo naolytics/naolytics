@@ -20,7 +20,7 @@ dès que l'entrepôt existe.
   pas un nom de client, pas un chiffre recopié d'un document. Une valeur
   plausible se construit ; elle ne se prélève pas.
 - **Rien n'est présenté comme vrai.** Le cockpit marque chaque carte
-  « Exemple » et la barre dit « Démonstration · chiffres inventés ». Un
+  « Exemple » et le menu dit « Démonstration, chiffres inventés ». Un
   chiffre de démonstration ne se cite pas hors du cockpit.
 - **La base ne se versionne pas** (`demo/*.sqlite` est ignoré par git) :
   elle se reconstruit, à l'identique, par `python3 demo/construire.py`.

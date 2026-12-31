@@ -327,7 +327,7 @@ def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     (`ecrire`, `retirer`) : une lecture lit une table absente comme vide."""
     t = _t(meta_db, dialect)
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(t=t))
+        db_core.creer_table(conn_factory, stmt.format(t=t))
 
 
 def _dt(v):

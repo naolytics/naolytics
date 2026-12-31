@@ -258,7 +258,7 @@ def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     for ddl, t in ((DDL_DEMANDES, _t("demandes", meta_db, dialect)),
                    (DDL_SUIVI, _t("demandes_suivi", meta_db, dialect))):
         for stmt in ddl[dialect]:
-            _exec(conn_factory, stmt.format(t=t))
+            db_core.creer_table(conn_factory, stmt.format(t=t))
 
 
 def _lire(conn_factory, sql, params=None, fetch="all"):
@@ -277,7 +277,7 @@ def numero(conn_factory, meta_db=None, dialect="mysql", now=None):
     repart après elles."""
     t, ph = _t("demandes_numeros", meta_db, dialect), _ph(dialect)
     for stmt in DDL_NUMEROS[dialect]:
-        _exec(conn_factory, stmt.format(t=t))
+        db_core.creer_table(conn_factory, stmt.format(t=t))
     quand = _dt(now or datetime.now())
     while True:
         n = int(_exec(conn_factory, "INSERT INTO %s (`cree_le`) VALUES (%s)" % (t, ph), (quand,),
@@ -586,8 +586,9 @@ def servies(conn_factory, ds, compte, montrer=None, meta_db=None, dialect="mysql
     répond lit l'auteur (son nom, sinon son adresse), son profil, et s'il est
     `parti` : sans compte ouvert, il ne lira pas la réponse. Chacun choisit son
     nom : à côté, l'`adresse` dit le compte. L'auteur lit le nom de qui lui
-    répond, jamais une adresse. `a_qui` : la personne qui va répondre, quand
-    elle est seule et qu'elle a un nom.
+    répond, jamais une adresse. `repond_autre` : ce n'est pas ce compte qui a
+    répondu. `a_qui` : la personne qui va répondre, quand elle est seule et
+    qu'elle a un nom.
 
     `montrer(liens) -> {lien: titre}` : ce que ce compte a le droit d'ouvrir
     parmi les chiffres et les tableaux que ces demandes nomment. Le reste ne se
@@ -618,11 +619,14 @@ def servies(conn_factory, ds, compte, montrer=None, meta_db=None, dialect="mysql
         s.update(genre=d.get("genre"), a_moi=a_moi, lue=d["lue_le"] is not None,
                  depot=d["porte"] == "cli", sujet=nomme(sujet(d)), lien=nomme(d["lien"]),
                  repond_par=(lus.get(d["repond_par_id"]) or vide)["nom"],
+                 repond_autre=d["repond_par_id"] not in (None, (compte or {}).get("id")),
                  a_qui=(lus.get(attendu(d)) or vide)["nom"] if d["etat"] == "en_attente" else None)
         if not a_moi:
             adresse = auteur["email"] or d["auteur"]
             s.update(auteur=auteur["nom"] or adresse, adresse=adresse if auteur["nom"] else None,
                      profil=auteur["profil"], parti=not auteur["actif"])
+            if s["repond_autre"] and d["repond_par_id"] == d["auteur_id"]:     # sa propre règle
+                s["repond_par"] = s["auteur"]
         out.append(s)
     return out
 
@@ -640,6 +644,19 @@ def _qui(d):
     if not d["a_moi"]:
         return "de %s" % signature(d)
     return "au nom de l'utilisateur, signature non vérifiée" if d["depot"] else "de l'utilisateur"
+
+
+def _etat(d):
+    """Où elle en est, et qui y a répondu quand ce n'est pas l'utilisateur. Le nom est celui
+    de la dernière réponse : quelqu'un a pu l'accepter, et un autre y écrire ensuite."""
+    mot, qui = LIBELLES_ETATS[d["etat"]], d["repond_par"] or "quelqu'un d'autre"
+    if not d["repond_autre"]:
+        return mot
+    if d["etat"] == "a_preciser":
+        return "question posée par %s" % qui
+    if d["etat"] == "acceptee" and d["reponse"] and not d["genre"]:
+        return "acceptée, dernière réponse de %s" % qui
+    return "%s par %s" % (mot, qui)
 
 
 def close(d):
@@ -911,11 +928,13 @@ def texte_du_brief(en_cours, a_dire=(), attendent=(), a_traiter=(), deja_dites=F
 
 
 def texte_des_masquees(n):
-    """Des règles attendent, et ce compte ne lit pas leurs données : il n'en décide pas."""
+    """Des règles attendent, et ce compte ne lit pas leurs données : il n'en décide pas.
+    Un autre responsable du domaine les lit peut-être : ce compte ne le sait pas."""
     return ("%s la réponse de l'utilisateur, mais son profil ne lit pas les données dont %s : il "
-            "ne peut pas en décider. À faire : qu'un superadmin nomme un responsable qui les "
-            "lit." % (("Une règle proposée attend", "elle parle") if n == 1 else
-                      ("%d règles proposées attendent" % n, "elles parlent")))
+            "ne peut pas en décider. Seul un responsable qui les lit peut y répondre. À faire, si "
+            "personne ne répond : qu'un superadmin en nomme un."
+            % (("Une règle proposée attend", "elle parle") if n == 1 else
+               ("%d règles proposées attendent" % n, "elles parlent")))
 
 
 def texte_des_demandes(lues, personnelles=(), tables=0, toutes=False):
@@ -924,13 +943,15 @@ def texte_des_demandes(lues, personnelles=(), tables=0, toutes=False):
     pour lui. `tables` : combien de tables calculées attendent un accord. `toutes` : aussi
     les demandes closes."""
     date = lambda d: "%s, le %s" % (_qui(d), (d["cree_le"] or "?")[:10])  # noqa: E731
-    etat = lambda d: "%s, %s" % (LIBELLES_ETATS[d["etat"]], date(d))  # noqa: E731
+    etat = lambda d: "%s, %s" % (_etat(d), date(d))  # noqa: E731
+    # Ce qu'un autre a répondu se dit après la date, avec son nom.
+    puis = lambda d: date(d) + (", " + _etat(d) if d["repond_autre"] else "")  # noqa: E731
     siens = [d for d in lues["miennes"] if d["genre"] != "table" and (toutes or not close(d))]
     out = []
     for titre, ds, dire in (
             ("À DÉCIDER par l'utilisateur", lues.get("a_decider"), date),
-            ("ACCEPTÉES, qui restent à traiter", lues.get("a_traiter"), date),
-            ("EN ATTENTE d'une précision de leur auteur", lues.get("a_preciser"), date),
+            ("ACCEPTÉES, qui restent à traiter", lues.get("a_traiter"), puis),
+            ("EN ATTENTE d'une précision de leur auteur", lues.get("a_preciser"), puis),
             ("REÇUES PAR LE RESPONSABLE DE LA BI, l'utilisateur peut aussi y répondre",
              lues.get("ailleurs"), etat),
             ("TERMINÉES ET REFUSÉES", lues.get("closes") if toutes else None, etat),

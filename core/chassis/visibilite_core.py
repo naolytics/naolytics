@@ -60,9 +60,12 @@ RESONDE_S = 30
 SYSTEMES = ("mysql", "information_schema", "performance_schema", "sys")
 # Les tables que l'installation calcule (`tables_calculees_core`) : le début de
 # leur nom, réservé, le commentaire qui les marque, et les fins sous lesquelles
-# elles passent le temps d'une reconstruction.
+# elles passent le temps d'une reconstruction. Une requête SQL peut montrer la
+# marque : elle ne nomme pas le logiciel. L'ancienne est écrite dans des entrepôts
+# en service : elle ne se retire pas d'ici, et ne se renomme pas.
 PREFIXE_CALCULEE = "calc_"
-MARQUE_CALCULEE = "naolytics:table_calculee"
+MARQUE_CALCULEE = "core:table_calculee"
+MARQUES_CALCULEES = (MARQUE_CALCULEE, "naolytics:table_calculee")
 DE_PASSAGE = ("__new", "__old")
 # Les lectures vides qu'une sonde éphémère fait au plus (`Sonde`) : autant
 # que de sources qu'une entrée déclare au plus (`doctrine_core.SOURCES_MAX`).
@@ -185,9 +188,10 @@ def tables_de(conn, dialect=None, originaux=None):
         if _dialecte(conn, dialect) == "sqlite":
             cur.execute("SELECT 'main', name FROM sqlite_master WHERE type IN ('table','view')")
         else:
-            cur.execute("SELECT table_schema, table_name, COALESCE(table_comment, '') = '%s' "
+            cur.execute("SELECT table_schema, table_name, COALESCE(table_comment, '') IN (%s) "
                         "FROM information_schema.tables WHERE table_schema NOT IN (%s)"
-                        % (MARQUE_CALCULEE, ",".join("'%s'" % s for s in SYSTEMES)))
+                        % tuple(",".join("'%s'" % x for x in liste)
+                                for liste in (MARQUES_CALCULEES, SYSTEMES)))
         rows = cur.fetchall()
     finally:
         try:

@@ -30,6 +30,8 @@ import os
 import sys
 from pathlib import Path
 
+from core import db_core
+
 from etl import meta
 from etl.db_dwh import CHARSET, COLLATION, dwh_conn
 
@@ -94,10 +96,11 @@ def run():
         cle = ", ".join("`%s`" % c for c in CLE)
         with conn.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS `%s`.`%s__new`" % (CIBLE, TABLE))
-            for suffixe in ("__new", ""):
-                cur.execute("CREATE TABLE IF NOT EXISTS `%s`.`%s%s` (%s, PRIMARY KEY (%s)) "
-                            "ENGINE=InnoDB DEFAULT CHARSET=%s COLLATE=%s"
-                            % (CIBLE, TABLE, suffixe, DDL, cle, CHARSET, COLLATION))
+        for suffixe in ("__new", ""):
+            db_core.creer_table(
+                lambda: conn, "CREATE TABLE IF NOT EXISTS `%s`.`%s%s` (%s, PRIMARY KEY (%s)) "
+                              "ENGINE=InnoDB DEFAULT CHARSET=%s COLLATE=%s"
+                              % (CIBLE, TABLE, suffixe, DDL, cle, CHARSET, COLLATION))
         for f in sorted(Path(dossier).glob(MOTIF)):
             try:
                 with f.open(encoding="utf-8-sig", newline="") as flux:

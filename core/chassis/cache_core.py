@@ -47,7 +47,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core.db_core import meta_table, racine
+from core.db_core import creer_table, meta_table, racine
 from core import kpi_store_core, secret
 
 _local = threading.local()
@@ -100,7 +100,10 @@ def _dire_repli(e):
 
 def _conn():
     """Connexion par thread (pymysql n'est pas thread-safe),
-    re-pingée à chaque emprunt, schéma assuré à la première."""
+    re-pingée à chaque emprunt, schéma assuré à la première
+    (`db_core.creer_table` : une lecture, et une création seulement si la
+    table manque). Le serveur web change souvent de fil : tout ce qui se
+    joue ici se rejoue à chaque visite."""
     if _fabrique is None:
         raise RuntimeError("cache_core non configuré : appelle "
                            "cache_core.configurer(fabrique) au démarrage "
@@ -113,8 +116,7 @@ def _conn():
         except Exception:  # noqa: BLE001
             pass
     c = _fabrique()
-    with c.cursor() as cur:
-        cur.execute(DDL.format(t=meta_table("kpi_cache")))
+    creer_table(lambda: c, DDL.format(t=meta_table("kpi_cache")))
     _local.conn = c
     return c
 

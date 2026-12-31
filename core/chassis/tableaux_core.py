@@ -244,7 +244,7 @@ class SansMandat(PermissionError):
                     % (choix, " (Administration › Comptes)" if lieu else "", sinon))
         return ("domaine : ton compte n'a pas de mandat actif sur « %s », et un tableau officiel "
                 "engage son domaine — à faire : demande ce mandat à un superadmin%s%s"
-                % (self.domaine, ", qui nomme le responsable de ce domaine au cockpit "
+                % (self.domaine, ", qui nomme les responsables de ce domaine au cockpit "
                                  "(Administration › Groupes)" if lieu else "", sinon))
 
 
@@ -291,7 +291,7 @@ def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     (`creer`, et `epingler` quand il crée « Mon espace »)."""
     t = _t(meta_db, dialect)
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(t=t))
+        db_core.creer_table(conn_factory, stmt.format(t=t))
 
 
 def _dt(v):
@@ -543,7 +543,8 @@ def _exiger_permises(cartes, permises, deja=(), champ="cartes"):
     for c in cartes:
         if c not in deja and not _verdict(juge, c):
             raise ValueError("%s : « %s » n'est pas une carte que ton profil voit — à faire : une "
-                             "clé de la liste des KPI (le menu ⋯ d'une carte, ou list_kpis)"
+                             "clé de la liste des KPI (son « Nom technique », dans le détail du "
+                             "chiffre, ou list_kpis)"
                              % (champ, c))
 
 

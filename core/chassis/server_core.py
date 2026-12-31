@@ -112,7 +112,7 @@ from urllib.parse import quote
 
 from core import (abonnement_core, cache_core, champs_core, comptes_core, db_core,
                   demandes_core, doctrine_core, kpi_sql_core, kpi_store_core, licence_core,
-                  parrainage_core, periode_core, references_core, registry_core, secret,
+                  liens_core, parrainage_core, periode_core, references_core, registry_core, secret,
                   tableaux_core, tables_calculees_core, visibilite_core)
 # Le juge de la licence s'importe EN DUR, comme les comptes : par `_voisin`,
 # un module absent rendrait None, et la porte de la licence s'ouvrirait
@@ -197,7 +197,8 @@ _TABLEAU_SANS_DROITS = ("les droits de ton profil n'ont pas pu être vérifiés 
 # Le 404 d'un ordre de « Mon espace » quand le compte n'en a pas (rien
 # d'épinglé, ou retiré entre-temps) : il n'y a rien à ranger.
 _ESPACE_ABSENT = ("espace : « Mon espace » n'existe pas encore, aucune carte n'y est épinglée — à "
-                  "faire : épingle d'abord une carte (son menu ⋯), puis recharge la page")
+                  "faire : clique sur le titre d'une carte, puis sur « Ajouter à Mon espace », et "
+                  "recharge la page")
 # Le 503 d'une écriture de la doctrine vivante quand les droits du profil de
 # l'écrivain ne se mesurent pas — avant l'écriture comme pendant.
 _ECRITURE_SANS_DROITS = ("les droits de ton profil n'ont pas pu être vérifiés : rien n'est "
@@ -1326,8 +1327,8 @@ CALCUL_EN_COURS = "calcul en cours — réessaie dans un instant"
 
 # La période calculée à la demande (`/api/periode/kpi/{key}`) : chaque
 # résultat se garde dix minutes, deux mille au plus dans ce processus ; quatre
-# calculs de période tournent en même temps au plus — une barre de période
-# changée sur un onglet chargé n'en lance pas vingt sur l'entrepôt —, deux au
+# calculs de période tournent en même temps au plus — une période changée
+# sur un onglet chargé n'en lance pas vingt sur l'entrepôt —, deux au
 # plus pour un même compte. Une demande qui ne trouve pas sa place (ou dont
 # le calcul identique tourne déjà) n'ATTEND PAS : elle reçoit aussitôt 503
 # « calcul en cours » (`Retry-After`), et le navigateur redemande. Attendre
@@ -4899,8 +4900,8 @@ def _monter_meta(
                                             "subtab")},
                      explique=bool(k.get("explication")),
                      # Comment la carte suit la période : "serveur",
-                     # "mensuel" ou None — le front pose la barre en tête
-                     # d'un onglet qui en a une.
+                     # "mensuel" ou None — le front pose le bouton de la
+                     # période sur un onglet qui en a une.
                      periode=periode_core.mode(k),
                      # La largeur déclarée (3, 4, 6, 8 ou 12, validée par le
                      # registre) ; None : celle de son type (core.js,
@@ -4921,11 +4922,11 @@ def _monter_meta(
             # que le responsable de la BI a validés. Le front les cherche
             # après `kpis` (`kpiParCle`).
             **_kpis_sql_meta(),
-            # Ce compte fait évoluer la BI : la fenêtre d'un KPI en SQL lui
+            # Ce compte fait évoluer la BI : le panneau d'un KPI en SQL lui
             # offre « Valider ce chiffre » ; la route rejuge ce droit.
             "tient_la_bi": tient_la_bi,
             # Combien de demandes attendent ce compte : à décider, à préciser,
-            # ou une réponse qu'il n'a pas lue. La barre le dit.
+            # ou une réponse qu'il n'a pas lue. Le menu le dit.
             "demandes": au_mieux("les demandes (base méta)", lambda: compteur_des_demandes(
                 conn_factory, compte, visibilite, **comptes_kw()), 0) if compte else 0,
             # Les tableaux que le compte lit (`{"id", "titre", "portee"}`) et
@@ -4952,11 +4953,11 @@ def _monter_meta(
             # Les pages que le châssis rend lui-même, sous des clés réservées.
             # « Règles et cap » vaut pour toute instance ; « Mon espace », pour
             # tout compte connecté — même vide : le geste d'épingler y mène, et
-            # la barre ne le montre qu'une fois qu'il porte une carte (core.js).
+            # le menu ne le montre qu'une fois qu'il porte une carte (core.js).
             # Une instance en éteint par `.doctrine.json` (`vues`, un
             # `false`) : jamais n'en allume.
-            # « Mon compte » (`compte`) et « Demandes » (`demandes`, dans la
-            # barre) pour tout compte connecté, l'administration (`admin`)
+            # « Mon compte » (`compte`) et « Demandes » (`demandes`, dans le
+            # menu) pour tout compte connecté, l'administration (`admin`)
             # pour un superadmin, et « Données » (`donnees`) pour qui fait
             # évoluer la BI : le menu du compte les ouvre — aucune ne
             # s'éteint (`.doctrine.json` ne connaît pas leurs clés, et elles
@@ -4965,7 +4966,7 @@ def _monter_meta(
             # qui n'y a pas droit (403).
             "vues": _vues_eteintes({"doctrine": True, "espace": bool(compte),
                                     **pages_du_compte}),
-            # Le pictogramme de chaque entrée de la barre (core.js, ICONES_NAV) :
+            # Le pictogramme de chaque entrée du menu (core.js, ICONES_NAV) :
             # les onglets servis ci-dessus et les portes.
             "icones": _icones(
                 {t[0] for t in cfg.get("tabs", ()) if t[0] in onglets_vus}
@@ -5289,7 +5290,7 @@ def _monter_periode(
 
     # Les raccourcis du sélecteur sont déjà dans la carte (ses `variantes`,
     # calculées avec la valeur canonique et rangées par le cache) ;
-    # « Personnalisé », ou une carte lourde qui ne précalcule rien
+    # « Choisir les mois », ou une carte lourde qui ne précalcule rien
     # (`raccourcis=False`), passe ici. La carte se juge comme sa valeur
     # (`juger`) : sous un compte, le profil prouve ses SOURCES — une carte
     # SANS sources aussi, qui ne se sert qu'au profil qui couvre le badge.
@@ -5790,11 +5791,12 @@ def _monter_magasin(app, *, _registre, auteur, conn_factory, journaliser, juger,
 
 
 def _monter_vues(
-        app, *, _au_profil, _oublier_versions, _versions_lues, _vivante,
+        app, *, _au_profil, _oublier_versions, _tables_dites, _versions_lues, _vivante,
         _vivante_ici, au_mieux, comptes_kw, conn_factory, dialecte, dire_une_fois, erreurs_dites,
-        journal, meta_db, racine, visibilite):
+        journal, juger, kpi_par_cle, meta_db, racine, visibilite):
     """`GET /api/doctrine`, `GET /api/doctrine/versions` et `POST /api/doctrine/versions` : la
-    doctrine, que « Règles et cap » montre."""
+    doctrine, que « Règles et cap » montre. `GET /api/kpi/{key}/regles` : celles d'un chiffre,
+    que son panneau montre."""
     from fastapi.responses import JSONResponse
     from fastapi import Request
     from starlette.concurrency import run_in_threadpool
@@ -5818,7 +5820,8 @@ def _monter_vues(
         `vivante` : la doctrine vivante (`_vivante`) —
         `{"entrees", "lisible", "masquees", "conflits", "ecrire", "mandats",
         "genres", "natures", "tronque"?}`, les entrées bornées au profil du
-        compte, le cadre d'abord."""
+        compte, le cadre d'abord ; chacune dit son `perimetre`, si ce compte
+        en `decide`, et les `chiffres` qu'elle concerne."""
         dc = _voisin("doctrine_core")
         r = racine()
         sections, decisions, methode = [], [], {"lois": [], "familles": []}
@@ -5839,6 +5842,24 @@ def _monter_vues(
         out = {"sections": encore, "journal": decisions, "methode": methode,
                "sections_en_base": en_base}
         vivante = _vivante(dc)
+        if vivante is not None:
+            out["vivante"] = vivante
+        return out
+
+    @app.get("/api/kpi/{key}/regles")
+    def _regles_du_chiffre(key: str):
+        """Le panneau d'un chiffre : `{"vivante", "tables"}`. `vivante`, comme
+        `/api/doctrine`, réduite aux règles qui concernent ce chiffre
+        (`liens_core.regles_du_chiffre`), la plus proche d'abord, puis celles
+        qui en contredisent une ; absente quand ce serveur n'a pas de règles
+        en base. `tables` : ce qu'il lit, sous le nom que l'entreprise lui
+        donne (`champs_core`). Le chiffre se juge comme sa valeur (`juger`)."""
+        refus, portee = juger(key, "regles")
+        if refus is not None:
+            return JSONResponse({"error": refus[1]}, status_code=refus[0])
+        chiffre = portee.get("kpi") or kpi_par_cle[key]
+        out = {"tables": _tables_dites(chiffre)}
+        vivante = _vivante(_voisin("doctrine_core"), chiffre)
         if vivante is not None:
             out["vivante"] = vivante
         return out
@@ -5890,8 +5911,8 @@ def _monter_vues(
                              for v in visibles]}
 
     # Les champs qu'une version reçoit du corps — et eux seuls : ni l'auteur
-    # (le compte connecté), ni l'autorité (le rôle du mandat), ni la porte,
-    # ni la provenance ne se déclarent ; le serveur les pose.
+    # (le compte connecté), ni l'autorité, ni la porte, ni la provenance ne
+    # se déclarent ; le serveur les pose.
     _TEXTES_VERSION = ("ancre", "genre", "nature", "titre", "texte", "domaine", "valide_du",
                        "valide_au", "relation")
     _AUTRES_VERSION = ("sources", "remplace", "mesure")
@@ -5942,7 +5963,7 @@ def _monter_vues(
         - 409 `{"error", "existant"}` : l'ancre a déjà des versions EN
           VIGUEUR que l'écrivain lit, et le corps ne dit pas ce qu'il en
           fait (`relation`) — la confrontation, bornée à son profil ;
-        - 403 : du « décidé » sans mandat du compte sur son domaine
+        - 403 : du « décidé » sur un domaine dont le compte ne décide pas
           (`SansMandat`) ;
         - 422 : un champ refusé — le message le NOMME, jamais sa valeur
           (vide, trop long, un secret, une adresse, une source d'un schéma
@@ -5966,7 +5987,7 @@ def _monter_vues(
 
         L'auteur est le compte connecté, lu dans la tâche de la requête —
         son profil relu en base par la porte, à cette requête ; l'autorité,
-        le rôle de son mandat. Un seul juge pour tout ce que l'écriture
+        c'est le moteur qui la pose. Un seul juge pour tout ce que l'écriture
         touche, ce que ce profil lit : le moteur ne confronte, ne vise et ne
         nomme que ses versions (`visible_au_profil`), et ne prend de sources
         que parmi les siennes (`sources_connues` : une sonde éphémère sous la
@@ -6043,8 +6064,10 @@ def _monter_vues(
             if not mesurable:
                 return sans_droits(RuntimeError("la mesure ne rend aucun verdict"))
             try:
+                # Une clé d'API est à portée d'un agent : sa porte est celle du connecteur.
                 res = circuit.demander(
-                    conn_factory, entree, compte, porte="web", partage=body.get("partage"),
+                    conn_factory, entree, compte,
+                    porte="mcp" if _hors_session(request) else "web", partage=body.get("partage"),
                     suite_de=body.get("suite_de"), ouvrir_profil=dc.ouvreur_de_profil(r),
                     visible=voit, sources_connues=connues,
                     lit=lecteur_des_profils(dc, visibilite), meta_db=meta_db,
@@ -6163,9 +6186,13 @@ def _monter_demandes(app, *, _lecture_des_cartes, _oublier_versions, comptes_kw,
 
     def regle_servie(circuit, d, compte, decide):
         """Une règle entière : comme une demande (`circuit_core.servie`), et elle-même
-        (`regle` : `demande_servie`)."""
+        (`regle` : `demande_servie`). La demande qu'elle reprend, son auteur seul en lit
+        le numéro : il l'avait peut-être gardée pour lui."""
+        regle = demande_servie(d)
+        if d["auteur_id"] != compte.get("id"):
+            regle["suite_de"] = None
         return dict(circuit.servie(conn_factory, d, compte, decide, root=racine(), **comptes_kw()),
-                    regle=demande_servie(d))
+                    regle=regle)
 
     @app.get("/api/demandes")
     def _demandes():
@@ -6258,7 +6285,8 @@ def _monter_demandes(app, *, _lecture_des_cartes, _oublier_versions, comptes_kw,
         404 : une règle que ce compte ne lit pas. 409 : elle n'attend plus, ne
         s'écrit plus telle quelle (le refus ne dit que le champ), n'a pas été relue ;
         pour l'auteur qui décide de sa propre règle, une version existe déjà
-        (`existant`). 403 : un « décidé » sans mandat. 422 : un geste ou un texte
+        (`existant`). 403 : du « décidé » dans un domaine dont le compte ne décide
+        pas. 422 : un geste ou un texte
         refusé. 503 : les droits d'un profil ne se mesurent pas. Chaque geste se
         journalise (`trace_demande`)."""
         kw, relue, verdict = comptes_kw(), None, circuit.GESTES_DITS.get(geste)
@@ -6411,12 +6439,13 @@ def _monter_circuit(app, *, _vivante_ici, comptes_kw, conn_factory, dialecte, jo
 
     def groupe_servi(g, admin, attente=None):
         """Un groupe tel qu'il se sert : sa clé, son libellé, s'il est
-        transversal ou fermé, et le RÔLE de son responsable (jamais une
-        personne, ni un effectif). Les adresses — qui est responsable, qui
-        est membre — ne se servent qu'à qui administre les comptes, avec ce
-        qui attend sur ce périmètre (`en_attente`, `attend_depuis` : un
-        nombre et la date de la plus ancienne demande proposée, jamais un
-        titre) : une file que personne ne vide doit se voir."""
+        transversal ou fermé, s'il a au moins un responsable, et leur RÔLE — le
+        premier qui en porte un —, jamais une personne ni un effectif. Les
+        adresses — qui est responsable, qui est membre — ne se servent qu'à qui
+        administre les comptes, avec ce qui attend sur ce périmètre
+        (`en_attente`, `attend_depuis` : un nombre et la date de la plus
+        ancienne demande proposée, jamais un titre) : une file que personne ne
+        vide doit se voir."""
         out = {"cle": g["cle"], "libelle": g["libelle"], "transversal": g["transversal"],
                "ferme": bool(g["ferme_le"]), "responsable": bool(g["responsables"]),
                "role": next((r["role"] for r in g["responsables"] if r.get("role")), None)}
@@ -6443,7 +6472,8 @@ def _monter_circuit(app, *, _vivante_ici, comptes_kw, conn_factory, dialecte, jo
     def _groupes(fermes: int = 0):
         """Les groupes de l'entreprise — les périmètres qu'une règle peut
         nommer (`domaine`) : `{"groupes": [{"cle", "libelle", "transversal",
-        "ferme", "responsable", "role"}], "admin"}`. Tout compte
+        "ferme", "responsable", "role"}], "admin"}` — `responsable` : vrai dès
+        qu'il en a un. Tout compte
         les lit ; un superadmin reçoit en plus `responsables` et `membres`
         (les adresses), ce qui attend sur chaque périmètre (`en_attente`,
         `attend_depuis`) et hors des groupes (`hors_groupes` : `{"en_attente",
@@ -6520,10 +6550,9 @@ def _monter_circuit(app, *, _vivante_ici, comptes_kw, conn_factory, dialecte, jo
         except Exception as e:  # noqa: BLE001
             return muette("groupe non créé", e)
 
-    # Un réglage à la fois : chaque famille de champs est UN geste, fait en
-    # entier ou pas du tout — jamais un libellé changé et un responsable
-    # refusé dans la même requête.
-    _FAMILLES_GROUPE = (("libelle", "transversal", "ferme"), ("responsable", "role"),
+    # Un réglage à la fois : jamais un libellé changé et un responsable refusé
+    # dans la même requête.
+    _FAMILLES_GROUPE = (("libelle", "transversal", "ferme"), ("responsables", "role"),
                         ("membres",))
 
     @app.post("/api/doctrine/groupes/{cle}")
@@ -6531,24 +6560,32 @@ def _monter_circuit(app, *, _vivante_ici, comptes_kw, conn_factory, dialecte, jo
         """Règle un groupe, UN réglage à la fois → 200 le groupe relu :
 
         - `{"libelle"?, "transversal"?, "ferme"?}` : son nom, son caractère
-          transversal, et sa fermeture — `ferme` vrai retire le mandat de son
-          responsable et ses membres (un groupe fermé ne décide plus de
+          transversal, et sa fermeture — `ferme` vrai retire le mandat de ses
+          responsables et ses membres (un groupe fermé ne décide plus de
           rien) ; faux le rouvre, sans responsable ; demander l'état où il
           est déjà ne change rien, et ne se journalise pas ;
-        - `{"responsable", "role"?}` : le numéro d'un compte actif, qui
-          reçoit le MANDAT du domaine — il valide les demandes du périmètre,
-          y écrit du « décidé » et peut y rendre un tableau officiel ; tout
-          autre compte qui le tenait le perd. `null` : le groupe n'a plus de
+        - `{"responsables", "role"?}` : la liste ENTIÈRE des numéros de
+          comptes actifs qui tiennent le MANDAT du domaine — ils valident les
+          demandes du périmètre, le premier qui répond décide, y écrivent du
+          « décidé » et peuvent y rendre un tableau officiel ; un compte
+          absent de la liste le perd. Vide : le groupe n'a plus de
           responsable, et ses demandes vont au transversal. `role` : le rôle
-          que ses décisions porteront (« la direction commerciale »), jamais
-          un nom — absent, celui que ce compte y porte déjà reste ; vide, il
-          n'en porte plus ;
+          que leurs décisions porteront, le même pour tous (« la direction
+          commerciale »), jamais un nom — absent, chacun garde le sien ;
+          vide, ils n'en portent plus ;
         - `{"membres"}` : la liste entière des numéros de comptes.
 
+        Avec l'une de ces deux listes, `si_inchange` : celle que la page
+        montrait. Changée entre-temps : 409, le `groupe` relu, et rien n'est
+        enregistré — une page ouverte depuis longtemps ne rend pas un droit
+        retiré depuis.
+
         Réservé à un superadmin en session de navigateur (403 sinon) ; 422 :
-        un champ refusé, nommé, ou deux réglages dans la même requête ; 501,
-        503 comme ailleurs. Journalisé (`acces_log` : « groupe », « <clé> :
-        <ce qui a changé> » — le responsable y est nommé par son adresse)."""
+        un champ refusé, nommé — `responsable`, le champ d'avant, compris —,
+        ou deux réglages dans la même requête ; 501, 503 comme ailleurs.
+        Journalisé (`acces_log` : « groupe », « <clé> : <ce qui a changé> » —
+        une ligne par responsable nommé ou retiré, avec son adresse, quand on
+        ferme le groupe aussi)."""
         _, circuit = moteurs()
         if circuit is None:
             return JSONResponse({"error": SANS_CIRCUIT}, status_code=501)
@@ -6558,11 +6595,15 @@ def _monter_circuit(app, *, _vivante_ici, comptes_kw, conn_factory, dialecte, jo
         compte, refus = admin_en_session(request)
         if refus is not None:
             return refus
+        if "responsable" in body:       # une page restée ouverte pendant la mise à jour
+            return JSONResponse(
+                {"error": "responsable : un groupe peut en avoir plusieurs — à faire : recharger "
+                          "la page"}, status_code=422)
         familles = [f for f in _FAMILLES_GROUPE if any(n in body for n in f)]
-        if len(familles) != 1 or (familles[0][0] == "responsable" and "responsable" not in body):
+        if len(familles) != 1 or (familles[0][0] == "responsables" and "responsables" not in body):
             return JSONResponse(
                 {"error": "un réglage à la fois — à faire : soit libelle, transversal ou ferme ; "
-                          "soit responsable (avec son role) ; soit membres"}, status_code=422)
+                          "soit responsables (avec leur role) ; soit membres"}, status_code=422)
         for nom in ("transversal", "ferme"):
             if body.get(nom) is not None and not isinstance(body[nom], bool):
                 return JSONResponse({"error": "%s : vrai ou faux est attendu" % nom},
@@ -6571,47 +6612,62 @@ def _monter_circuit(app, *, _vivante_ici, comptes_kw, conn_factory, dialecte, jo
             if body.get(nom) is not None and not isinstance(body[nom], str):
                 return JSONResponse({"error": "%s : un texte est attendu" % nom},
                                     status_code=422)
-        if "membres" in body and not isinstance(body["membres"], list):
-            return JSONResponse({"error": "membres : une liste de numéros de comptes est "
-                                          "attendue"}, status_code=422)
+        for nom in ("responsables", "membres", "si_inchange"):
+            if nom in body and not isinstance(body[nom], list):
+                return JSONResponse({"error": "%s : une liste de numéros de comptes est "
+                                              "attendue" % nom}, status_code=422)
 
         def regler():
-            fait = []
+            """→ ce qui a changé : une ligne du journal chacun."""
+            adresse = lambda i: (comptes_core.par_id(conn_factory, i, **comptes_kw())  # noqa: E731
+                                 or {}).get("email") or "compte n° %d" % i
+            sortis = lambda ids: ["responsable retiré → %s" % adresse(i) for i in ids]  # noqa: E731
             if familles[0][0] == "libelle":
-                avant = circuit.groupe(conn_factory, circuit.cle_valide(cle), **kw())
-                circuit.modifier_groupe(conn_factory, cle, libelle=body.get("libelle"),
-                                        transversal=body.get("transversal"),
-                                        ferme=body.get("ferme"), **kw())
-                fait += [n for n in ("libelle", "transversal") if body.get(n) is not None]
-                # Fermer un groupe fermé, rouvrir un groupe ouvert : rien n'a changé.
-                if (body.get("ferme") is not None and avant is not None
-                        and bool(body["ferme"]) != bool(avant["ferme_le"])):
-                    fait.append("fermé" if body["ferme"] else "rouvert")
-            elif familles[0][0] == "responsable":
-                cid = circuit.nommer_responsable(conn_factory, cle, body["responsable"],
-                                                 role=body.get("role"), par=compte["email"],
-                                                 **kw())
-                nomme = comptes_core.par_id(conn_factory, cid, **comptes_kw()) if cid else None
-                fait.append("responsable → %s" % ((nomme or {}).get("email") or "personne"))
-            else:
-                n = len(circuit.poser_membres(
-                    conn_factory, cle, body["membres"], par=compte["email"], **kw()))
-                fait.append("%d membre%s" % (n, "s" if n > 1 else ""))
-            g = un_groupe(circuit, circuit.cle_valide(cle))
-            if g is None:
-                raise ValueError("groupe : « %s » n'existe pas" % circuit.cle_valide(cle))
-            if fait:
+                avant = circuit.groupe(conn_factory, circuit.cle_valide(cle), **kw()) or {}
+                apres = circuit.modifier_groupe(conn_factory, cle, libelle=body.get("libelle"),
+                                                transversal=body.get("transversal"),
+                                                ferme=body.get("ferme"), **kw())
+                # Fermer un groupe fermé, renvoyer le même nom : rien n'a changé.
+                fait = [dit for dit, neuf, vieux in (
+                    ("nom → %s" % apres["libelle"], apres["libelle"], avant.get("libelle")),
+                    ("transversal → %s" % ("oui" if apres["transversal"] else "non"),
+                     apres["transversal"], avant.get("transversal")),
+                    ("fermé" if apres["ferme_le"] else "rouvert",
+                     bool(apres["ferme_le"]), bool(avant.get("ferme_le")))) if neuf != vieux]
+                return ([", ".join(fait)] if fait else []) + sortis(apres["retires"])
+            if familles[0][0] == "membres":
+                n = len(circuit.poser_membres(conn_factory, cle, body["membres"], vus=body.get(
+                    "si_inchange"), par=compte["email"], **kw()))
+                return ["%d membre%s" % (n, "s" if n > 1 else "")]
+            change = circuit.nommer_responsables(
+                conn_factory, cle, body["responsables"], role=body.get("role"),
+                vus=body.get("si_inchange"), par=compte["email"], **kw())
+            return (sortis(change["retires"])
+                    + ["responsable nommé → %s" % adresse(i) for i in change["nommes"]]
+                    + (["rôle → %s" % ((body.get("role") or "").strip() or "aucun")]
+                       if change["role"] else []))
+
+        def regler_et_relire():
+            try:
+                fait, refuse = regler(), None
+            except circuit.ListeChangee as e:
+                fait, refuse = (), str(e)
+            c = circuit.cle_valide(cle)
+            for quoi in fait:           # le journal d'abord : relire le groupe peut échouer
                 comptes_core.journaliser(conn_factory, compte, "groupe",
-                                         ("%s : %s" % (g["cle"], ", ".join(fait)))[:190],
-                                         **comptes_kw())
-            return g
+                                         ("%s : %s" % (c, quoi))[:190], **comptes_kw())
+            g = un_groupe(circuit, c)
+            if g is None:
+                raise ValueError("groupe : « %s » n'existe pas" % c)
+            return JSONResponse({"error": refuse, "groupe": g}, status_code=409) if refuse else (
+                JSONResponse(g))
 
         try:
-            return JSONResponse(await run_in_threadpool(regler), status_code=200)
+            return await run_in_threadpool(regler_et_relire)
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=422)
         except Exception as e:  # noqa: BLE001
-            return muette("groupe non réglé", e)
+            return muette("groupe non réglé, ou en partie seulement", e)
 
 
 def _monter_kpi_sql(
@@ -6936,7 +6992,7 @@ def _monter_kpi_sql(
         def juger():
             if personne and _hors_session(request):
                 journaliser("refus", "kpi_sql : valider")
-                return JSONResponse({"error": _HORS_SESSION % ("Ce retrait", "la fenêtre du KPI")},
+                return JSONResponse({"error": _HORS_SESSION % ("Ce retrait", "le panneau du KPI")},
                                     status_code=403)
             try:
                 res = faire(compte, body)
@@ -8138,8 +8194,8 @@ def monter_socle(app, cfg):
     # porte :debut et :fin) : le raccourci par défaut du sélecteur
     # (`periode_core.bornes_defaut` : le calendrier de `.doctrine.json`, relu
     # à l'appel), sur le contexte du socle — ou celui du jour quand il ne
-    # porte pas ses mois. Sa valeur sans période (le cache, la carte hors
-    # d'une barre), l'essai du cockpit et l'EXPLAIN de la preuve s'y font.
+    # porte pas ses mois. Sa valeur sans période (le cache, une page
+    # sans période), l'essai du cockpit et l'EXPLAIN de la preuve s'y font.
     def bornes_sql(ctx=None):
         if ctx is None:
             try:
@@ -8519,19 +8575,48 @@ def monter_socle(app, cfg):
         visibles, masquees = _au_profil(dc, entrees, compte)
         return conflits_du_lecteur(dc, visibles), masquees
 
-    def _vivante(dc):
+    def _chiffres_lus():
+        """Les chiffres que le lecteur voit, tels que `liens_core` les compare : ceux des
+        modules, puis ceux en SQL."""
+        return list(visibles()[0]) + [kpi_sql_core.kpi_dict(d) for d in _kpis_sql_visibles()[0]]
+
+    def _tables_dites(k):
+        """Les tables que lit ce chiffre : `[{"table" (« schema.table », ou un schéma entier),
+        "nom" (celui que l'entreprise lui donne, ou None)}]`. Les tables du cockpit
+        (« meta:… ») n'y sont pas : elles ne disent rien de l'entreprise."""
+        lues = [t for t in visibilite_core.sources_de(k) or () if ":" not in t and t[0] != "!"]
+        dits = au_mieux("les noms des tables (base méta)", lambda: champs_core.en_vigueur(
+            conn_factory, {t.split(".", 1)[0] for t in lues}, meta_db, dialecte()), {})
+        return [{"table": t, "nom": ((dits.get(tuple(t.lower().split(".", 1))) or {}).get("") or {})
+                 .get("nom")} for t in lues]
+
+    def _vivante(dc, chiffre=None):
         """`vivante` de `/api/doctrine` — None quand ce serveur n'en a pas.
         Les entrées que le lecteur lit, le cadre puis les plus prioritaires d'abord
         (`_VIVANTE_MAX` au plus, `tronque` au-delà), le nombre des autres, les
         ancres en conflit parmi elles — jugées sur ce qu'il lit ; `ecrire` :
         un compte est connecté (le seul auteur possible) ; `mandats` : les
-        domaines où ce compte écrit du « décidé » ; les genres et les natures
-        que l'écriture accepte."""
+        domaines où ce compte écrit du « décidé » — les siens, et ceux que
+        personne ne tient s'il en décide ; les genres et les natures que
+        l'écriture accepte. Chaque entrée dit de quel périmètre elle relève et
+        si ce compte en décide (`circuit_core.avec_decideurs`) ; base muette,
+        elle n'en dit rien, et la page n'offre pas de la changer. Et `depuis`,
+        son rang : la première version de son ancre, parmi celles que ce lecteur
+        lit — corrigée, une règle garde sa place dans l'image. `chiffres` : les clés de
+        ceux qu'elle concerne, parmi ceux qu'il voit (`liens_core`).
+
+        `chiffre` (`/api/kpi/{key}/regles`) : seulement les règles qui le concernent, et
+        celles qui en contredisent une ; les autres ne se comptent pas."""
         if not _vivante_ici(dc):
             return None
         compte = comptes_core.courant()
         entrees, lisible = _courantes(dc)
-        visibles, masquees = _au_lecteur(dc, entrees, compte)
+        lues, masquees = _au_lecteur(dc, entrees, compte)
+        if chiffre is not None:
+            siennes, masquees = liens_core.regles_du_chiffre(lues, chiffre), 0
+            en_conflit = {e["ancre"] for e in siennes if e.get("conflit")}
+            deja = {e["id"] for e in siennes}
+            lues = siennes + [e for e in lues if e["ancre"] in en_conflit and e["id"] not in deja]
         # Le cadre d'abord, dans son ordre : celui de `courantes`, que ni le
         # filtre du profil ni le recalcul des conflits ne changent — il ne se
         # tronque pas avant le reste.
@@ -8540,21 +8625,43 @@ def monter_socle(app, cfg):
             mandats = au_mieux("mandats (base méta)", lambda: [
                 m["domaine"] for m in dc.mandats(conn_factory, compte_id=compte["id"],
                                                  meta_db=meta_db, dialect=dialecte())], [])
-        out = {"entrees": visibles[:_VIVANTE_MAX], "lisible": lisible, "masquees": masquees,
-               "conflits": dc.compter_conflits(visibles), "ecrire": bool(compte),
+        out = {"entrees": lues[:_VIVANTE_MAX], "lisible": lisible, "masquees": masquees,
+               "conflits": dc.compter_conflits(lues), "ecrire": bool(compte),
                "mandats": list(dict.fromkeys(mandats))}
         out.update(dc.listes_vue())
+
+        def ranger():
+            # Les plus récentes d'abord : reste, par ancre, la première écrite.
+            premieres = {v["ancre"]: v["id"]
+                         for v in _au_profil(dc, _versions_lues(dc)[0], compte)[0]}
+            for e in out["entrees"]:
+                e.setdefault("depuis", premieres.get(e["ancre"], e["id"]))
+        if lues:
+            au_mieux("le rang des règles (base méta)", ranger, None)
+            concernes = au_mieux("les chiffres des règles", lambda: (
+                liens_core.chiffres_par_regle(out["entrees"], _chiffres_lus())), {})
+            for e in out["entrees"]:
+                e["chiffres"] = concernes.get(e["id"], [])
         # Le circuit des règles : ce serveur range des demandes (un châssis
         # d'avant lui écrit encore en vigueur), et les périmètres qu'une
         # règle peut nommer — une clé, un libellé, jamais une personne.
         circuit = _voisin("circuit_core")
         out["circuit"] = circuit is not None
         if circuit is not None and compte:
+            kw = {"meta_db": meta_db, "dialect": dialecte()}
+            au_mieux("qui décide de chaque règle (base méta)", lambda: circuit.avec_decideurs(
+                conn_factory, out["entrees"], compte["id"], **kw), None)
+            sans_responsable = au_mieux("domaines sans responsable (base méta)", lambda: (
+                circuit.domaines_a_defaut(conn_factory, compte["id"], **kw)), [])
             out["perimetres"] = au_mieux("groupes (base méta)", lambda: [
                 {"cle": g["cle"], "libelle": g["libelle"], "transversal": g["transversal"],
                  "responsable": bool(g["responsables"])}
                 for g in circuit.groupes(conn_factory, meta_db=meta_db, dialect=dialecte())], [])
-        if len(visibles) > _VIVANTE_MAX:
+            # Un domaine que nomme seulement une règle hors de son profil ne se dit pas.
+            dits = {p["cle"] for p in out["perimetres"]} | {v.get("domaine") for v in lues}
+            out["mandats"] = list(dict.fromkeys(
+                out["mandats"] + [d for d in sans_responsable if d in dits]))
+        if len(lues) > _VIVANTE_MAX:
             out["tronque"] = True
         return out
 
@@ -9033,11 +9140,11 @@ def monter_socle(app, cfg):
     # ── Les vues du cockpit : la doctrine ───────────────────────────────
     _monter_vues(
         app, _au_profil=_au_profil, _oublier_versions=_oublier_versions,
-        _versions_lues=_versions_lues, _vivante=_vivante, _vivante_ici=_vivante_ici,
-        au_mieux=au_mieux, comptes_kw=comptes_kw,
+        _tables_dites=_tables_dites, _versions_lues=_versions_lues, _vivante=_vivante,
+        _vivante_ici=_vivante_ici, au_mieux=au_mieux, comptes_kw=comptes_kw,
         conn_factory=conn_factory, dialecte=dialecte, dire_une_fois=dire_une_fois,
-        erreurs_dites=erreurs_dites, journal=journal, meta_db=meta_db, racine=racine,
-        visibilite=visibilite)
+        erreurs_dites=erreurs_dites, journal=journal, juger=juger, kpi_par_cle=kpi_par_cle,
+        meta_db=meta_db, racine=racine, visibilite=visibilite)
 
     # ── Les demandes de l'équipe : demander, répondre, suivre ───────────
     _monter_demandes(

@@ -120,9 +120,11 @@ def ensure_schema():
     `.venv/bin/python -m core.base_core schemas …`, son plan d'abord). Le
     DEFAULT de `strategy` est indispensable : un upsert partiel valide la
     partie INSERT avant de trouver le doublon, et STRICT refuse une colonne
-    sans valeur (1364)."""
+    sans valeur (1364). `creer_table` ne crée que ce qui manque : une
+    sauvegarde de la base retient toute création, même celle d'une table qui
+    existe."""
     for stmt in ddl():
-        _exec(stmt)
+        db_core.creer_table(_c, stmt)
 
 
 def get_state(source, table):

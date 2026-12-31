@@ -57,7 +57,7 @@ n'engage qu'une fois confirmé par un chiffre connu
    doctrine, en base, avec son oui, après lui avoir montré le texte exact
    (`doctrine_ecrire`, sous son compte, avec le `partage` qu'elle a
    choisi — « commune », elle est en vigueur aussitôt : elle décide tant
-   qu'aucun groupe n'a son responsable) : la carte suit la règle, et son
+   qu'aucun groupe n'a de responsable) : la carte suit la règle, et son
    Claude la connaîtra pour toutes les questions suivantes. Tu t'arrêtes
    quand elle dit que le tableau lui sert, pas quand il te paraît complet.
 3. **La conversion, par la personne.** Elle appuie sur le bouton de
@@ -95,7 +95,7 @@ n'engage qu'une fois confirmé par un chiffre connu
    module remplace se retire (`kpi_sql_retirer`). Un chiffre n'a plus
    qu'une définition, celle du dépôt.
 6. **Le cockpit, vu par elle.** Elle ouvre le cockpit en ligne sous son
-   compte : l'onglet du tableau, ses cartes, une carte dépliée — sa
+   compte : l'onglet du tableau, ses cartes, le panneau d'un chiffre — sa
    définition, sa provenance, sa limite de vérification. Tu ne le
    déclares pas servi sans qu'elle l'ait vu.
 7. **Le carnet se ferme.** `terminer 4`, puis `clore` ; un commit du

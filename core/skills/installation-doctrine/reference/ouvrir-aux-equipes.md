@@ -134,7 +134,7 @@ superadmin. Les suivants, c'est elle qui les ouvre :
   personne, elle l'écrit au cockpit, ou son Claude le lui propose quand il
   ne peut pas répondre. La demande va au responsable de la BI, ou à un
   superadmin s'il n'y en a pas ; un accès, toujours à un superadmin. Une
-  règle proposée à tous y attend aussi le responsable de son domaine.
+  règle proposée à tous y attend aussi un responsable de son domaine.
   Aucun e-mail ne part : le menu compte ce qui attend, et Claude le dit.
   Avant d'ouvrir, vérifie avec le client que quelqu'un y répondra.
 
@@ -164,9 +164,9 @@ pas.
   (`@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) }`
   et `:root[data-theme="dark"]`, identiques : sans eux, le sélecteur
   d'apparence ne s'offre pas) —, le logo posé par
-  `python3 -m core.marque_core poser <image>`, les pictogrammes de la
-  barre dans `.doctrine.json` → `icones`. Aucune couleur ailleurs : le
-  harnais le signale ; le dessin (rail, cartes, segments) est au core.
+  `python3 -m core.marque_core poser <image>`, les pictogrammes du
+  menu dans `.doctrine.json` → `icones`. Aucune couleur ailleurs : le
+  harnais le signale ; le dessin (menu, cartes, segments) est au core.
 
 ## La boucle des tableaux
 
@@ -229,4 +229,4 @@ compte › Clés d'API »), le client la pose
 Claude, hors du dépôt, par le seul connecteur MCP, un responsable d'unité
 reçoit un chiffre de son onglet, avec sa période, sa source et sa limite
 de vérification. À l'écran, avec le client : chaque onglet, la marque sur
-les graphes, une carte dépliée (historique, notes, provenance).
+les graphes, le panneau d'un chiffre (historique, notes, provenance).

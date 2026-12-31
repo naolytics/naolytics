@@ -27,36 +27,38 @@ qui devient celui du jour (`proposer`).
 **Les groupes** (`doctrine_groupes`, `doctrine_membres`) matérialisent la
 structure de l'entreprise là où elle décide de ses règles : un périmètre —
 un domaine de « Qui décide de quoi » : le commercial, la finance, le
-marketing —, son responsable, ses membres. L'appartenance d'un compte dit
-à quel responsable vont ses règles, comme son profil dit ce qu'il lit :
+marketing —, ses responsables, ses membres. L'appartenance d'un compte dit
+à quels responsables vont ses règles, comme son profil dit ce qu'il lit :
 les deux vivent dans la base, avec les droits, et se règlent par un
-superadmin. Le responsable d'un
-groupe est le compte qui tient le mandat de son domaine (`doctrine_core`,
-`doctrine_mandats`) : le même droit écrit du « décidé » et valide les
-demandes du périmètre. Un groupe TRANSVERSAL décide de ce qui n'a pas de
-périmètre, de ce qui en touche plusieurs, et de ce dont le périmètre n'a
-pas de responsable.
+superadmin. Les responsables d'un groupe sont les comptes qui tiennent le
+mandat de son domaine (`doctrine_core`, `doctrine_mandats`) : le même droit
+écrit du « décidé » et valide les demandes du périmètre. Un groupe
+TRANSVERSAL décide de ce qui n'a pas de périmètre, de ce qui en touche
+plusieurs, et de ce dont le périmètre n'a pas de responsable.
 
-**Qui décide d'une demande** (`decideurs`) : le responsable de son
-périmètre ; à défaut les responsables des groupes transversaux ; à défaut
-les superadmins — le premier jour, la personne qui a installé. Nul ne
-décide de ce qu'il ne lit pas : les sources de la demande, et celles des
-versions qu'elle vise (`a_lire`), se jugent sous SON profil. Un complément
-écrit sans numéro ne VISE rien : il s'ajoute à ce que son auteur lit sur
-l'ancre ce jour-là, et c'est la DEMANDE qui en garde les numéros
-(`s_ajoute_a`, `demander`) — qui en décide les lit aussi, et l'une d'elles
-remplacée ou retirée d'ici la validation la fait refuser
-(`_complete_encore`). La règle écrite ne porte que les numéros que son
-auteur a nommés : viser une version peut trancher un conflit
+**Qui décide d'une demande** (`decideurs`) : les responsables de son
+périmètre ; à défaut ceux des groupes transversaux ; à défaut les
+superadmins — le premier jour, la personne qui a installé. À plusieurs, le
+premier qui répond décide. Dans un domaine que personne ne tient, qui décide
+à défaut écrit et remplace aussi du « décidé » (`domaines_a_defaut`) : ses
+décisions ne restent pas figées. Nul ne décide de ce qu'il ne lit pas : les
+sources de la demande, et celles des versions qu'elle vise (`a_lire`), se
+jugent sous SON profil. Un complément écrit sans numéro ne VISE rien : il
+s'ajoute à ce que son auteur lit sur l'ancre ce jour-là, et c'est la DEMANDE
+qui en garde les numéros (`s_ajoute_a`, `demander`) — qui en décide les lit
+aussi, et l'une d'elles remplacée ou retirée d'ici la validation la fait
+refuser (`_complete_encore`). La règle écrite ne porte que les numéros que
+son auteur a nommés : viser une version peut trancher un conflit
 (`doctrine_core._levee`), et cela ne se fait pas à sa place.
 
 **Le périmètre suit le SUJET** (`_perimetre_touche`). Une ancre appartient
 au périmètre des règles qui y sont en vigueur : ce qui s'y écrit — un
-remplacement, un retrait, un complément, une contradiction — relève de leur
-responsable, quel que soit le groupe de son auteur, et ne nomme pas un autre
+remplacement, un retrait, un complément, une contradiction — relève de leurs
+responsables, quel que soit le groupe de son auteur, et ne nomme pas un autre
 domaine : c'est refusé (`AUTRE_DOMAINE`). Un mot dans `domaine` ne retire
-pas une décision à qui elle revient, et un sujet ne change de périmètre
-qu'une fois ses règles retirées par qui en décide. Sur une ancre libre,
+pas une décision à qui elle revient : un sujet ne change de périmètre que si
+son auteur décide des deux, et remplace d'un coup toutes ses règles
+(`demander`). Sur une ancre libre,
 c'est le `domaine` que la règle déclare ; sans domaine, le groupe de son
 auteur quand il n'appartient qu'à un seul. Une ancre qui porte déjà des
 règles de plusieurs périmètres, ou une règle sans périmètre sur laquelle la
@@ -70,8 +72,8 @@ son auteur, et va de même à qui décide du reste. Une section du cadre ne se
 pose pas sur une entrée d'un autre genre : sur une ancre où son auteur
 en lit encore une, le moteur refuse la section, et l'entrée se retire
 d'abord, par qui décide de son périmètre
-(`doctrine_core.CADRE_ANCRE_OCCUPEE`). Le responsable d'un groupe ne
-défait donc pas seul la règle d'un autre. Le périmètre se juge quand la
+(`doctrine_core.CADRE_ANCRE_OCCUPEE`). Un groupe ne défait donc pas
+seul la règle d'un autre. Le périmètre se juge quand la
 demande est rangée, et se rejuge quand son auteur la propose puis quand
 elle se valide
 (`_au_bon_perimetre`) : entre les deux, elle reste dans la file où elle a
@@ -120,7 +122,8 @@ ancre — celles du dépôt comptées à part : la garde est une lecture puis
 une écriture, et deux envois simultanés peuvent la doubler — il en retire
 une. Une reprise (`suite_de`)
 peut changer d'ancre. Fermer un compte suspend ce qu'il décide ; le
-rouvrir le lui rend, mandats et groupes compris. Et l'import des fichiers
+rouvrir le lui rend, mandats et groupes compris — sauf dans un groupe dont
+les responsables ont été enregistrés entre-temps. Et l'import des fichiers
 (`doctrine_core.importer`) n'appelle pas ce module : il écrit en vigueur,
 une fois, ce qu'une instance d'avant la base portait dans ses fichiers.
 Stdlib uniquement, Python 3.9.
@@ -143,12 +146,12 @@ LIBELLES_ETATS = {"personnelle": "personnelle", "proposee": "proposée",
                   "a_reformuler": "à préciser", "validee": "acceptée", "refusee": "refusée",
                   "retiree": "retirée", "reformulee": "remplacée"}
 # Qui décide, tel qu'il se dit (`decideurs` : "par").
-PAR = {"responsable": "le responsable du domaine", "transversal": "le responsable d'un groupe "
+PAR = {"responsable": "un responsable du domaine", "transversal": "un responsable d'un groupe "
        "transversal", "superadmin": "un superadmin"}
 
 
 def qui_decide(res):
-    """Qui décide d'une demande, tel qu'il se dit après « par » : « le
+    """Qui décide d'une demande, tel qu'il se dit après « par » : « un
     responsable du domaine « finance » », « un superadmin ». Une seule
     phrase pour la ligne de commande et le connecteur."""
     par = PAR.get(res.get("par")) or "qui décide de son domaine"
@@ -171,7 +174,7 @@ def perimetres_touches(touche):
 NOMME_UN_PERIMETRE = (
     "Sa règle nomme le domaine « %s », mais son sujet n'en dépend pas encore : cette demande est "
     "rangée ailleurs. Une fois acceptée, la règle aura ce domaine. Quand toutes les règles en "
-    "vigueur sur ce sujet l'auront, c'est son responsable qui décidera.")
+    "vigueur sur ce sujet l'auront, un responsable de ce domaine décidera.")
 
 
 def nomme_un_perimetre(d):
@@ -202,8 +205,11 @@ def touche_plusieurs(touche, sujet="Elle"):
 LIBELLE_MAX, MOTIF_MAX, PAR_MAX = 120, 2000, 190
 LIMITE_MAX = 500
 # Demandes par compte et par jour : au-delà, ce n'est plus une règle qu'on
-# apprend, c'est un flux, et la file de qui décide se noie.
+# apprend, c'est un agent qui boucle, et la file de qui décide se noie. Le
+# second vaut au cockpit, pour les règles dont leur auteur décide : une personne
+# y relit toute une base, une règle après l'autre.
 PLAFOND_DEMANDES_JOUR = 50
+PLAFOND_COCKPIT_JOUR = 1000
 # Ce que le brief sert des demandes d'un compte, en caractères.
 LIMITE_BRIEF_PERSONNEL = 6000
 # Une validation prise et jamais finie (le processus arrêté entre deux
@@ -369,6 +375,12 @@ class EtatPasse(ValueError):
     socle en fait un 409 ; rien n'a changé."""
 
 
+class ListeChangee(ValueError):
+    """Les responsables ou les membres d'un groupe ne sont plus ceux que la
+    page montrait : quelqu'un les a réglés entre-temps. Le socle en fait un
+    409, avec le groupe relu ; rien n'a changé."""
+
+
 # Le refus d'une validation, tel qu'il se dit à qui décide : le champ, jamais le détail.
 NE_SE_VALIDE_PLUS = (
     "demande : impossible de l'accepter telle quelle (%s) — l'ancre, les droits ou le compte de "
@@ -464,7 +476,7 @@ def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     for ddl, t in ((DDL_GROUPES, _tg(meta_db, dialect)), (DDL_MEMBRES, _tb(meta_db, dialect)),
                    (DDL_DEMANDES, _td(meta_db, dialect))):
         for stmt in ddl[dialect]:
-            _exec(conn_factory, stmt.format(t=t))
+            db_core.creer_table(conn_factory, stmt.format(t=t))
 
 
 def _lire(conn_factory, sql, params=None, fetch="all"):
@@ -491,7 +503,7 @@ def _entier(v, champ):
 
 def cle_valide(valeur):
     """La clé d'un groupe : celle d'un domaine (`doctrine_core.DOMAINE_RX`) —
-    c'est le même mot, et le mandat du domaine fait le responsable."""
+    c'est le même mot, et le mandat du domaine fait un responsable."""
     try:
         return doctrine_core._domaine_valide(valeur)
     except ValueError as e:
@@ -614,7 +626,7 @@ def creer_groupe(conn_factory, cle, libelle, transversal=False, par=None, now=No
     réutilise pas : un groupe fermé se rouvre (`modifier_groupe`). Un
     libellé d'une ligne, sans adresse ni secret. ValueError qui nomme le
     champ ; une clé déjà prise : « groupe : … existe déjà ». Un domaine qui
-    porte déjà un mandat le garde : son titulaire devient le responsable du
+    porte déjà un mandat le garde : qui le tient devient responsable du
     groupe."""
     c, l, p = cle_valide(cle), _libelle(libelle), _par(par)
     assurer_schema(conn_factory, meta_db, dialect)
@@ -637,27 +649,29 @@ def creer_groupe(conn_factory, cle, libelle, transversal=False, par=None, now=No
 
 def _tenus_tous(conn_factory, domaine, meta_db=None, dialect="mysql"):
     """Les comptes qui tiennent un mandat actif sur ce domaine, actifs ou
-    fermés : ce qu'une fermeture ou un changement de responsable retire."""
+    fermés : ce qu'une fermeture ou un changement de responsables retire."""
     return sorted({m["compte_id"] for m in doctrine_core.mandats(
         conn_factory, meta_db=meta_db, dialect=dialect) if m["domaine"] == domaine})
 
 
 def modifier_groupe(conn_factory, cle, libelle=None, transversal=None, ferme=None, now=None,
                     meta_db=None, dialect="mysql"):
-    """Change le libellé, le caractère transversal, ou ferme (`ferme` vrai)
-    et rouvre (`ferme` faux) un groupe → le groupe relu (`groupe`). FERMER
-    retire le mandat de son responsable et ses membres : un groupe fermé ne
-    décide plus de rien, et aucun droit ne lui survit — ce qui s'appuyait
-    sur ce mandat (un tableau officiel) se suspend. Il garde sa ligne et
-    ses demandes passées ; rouvert, il attend qu'on lui nomme un
-    responsable. Les mandats se retirent AVANT que la ligne change — à la
-    fermeture comme à la rouverture : un arrêt entre les deux laisse un
-    groupe sans responsable, jamais un mandat qui survit à son groupe ou
-    qui lui revient sans avoir été nommé. Demander l'état où le groupe est
-    DÉJÀ — fermer un groupe fermé, rouvrir un groupe ouvert — ne change
-    rien : ni mandat retiré, ni date de fermeture réécrite. Ce qui peut se
-    refuser — le libellé — se juge AVANT le premier retrait : un refus ne
-    change rien. Groupe inconnu : ValueError."""
+    """Change le libellé, le caractère transversal, ou ferme (`ferme` vrai) et
+    rouvre (`ferme` faux) un groupe → le groupe tel qu'il est maintenant, et
+    `retires` : les comptes qui viennent de perdre son mandat. Les deux se
+    rendent sans relire la base : muette juste après, elle ferait perdre au
+    journal les droits déjà retirés. FERMER retire le mandat de ses
+    responsables et ses membres : un groupe fermé ne décide plus de rien, et
+    aucun droit ne lui survit — ce qui s'appuyait sur ce mandat (un tableau
+    officiel) se suspend. Il garde sa ligne et ses demandes passées ; rouvert,
+    il attend qu'on lui nomme un responsable. Les mandats se retirent AVANT
+    que la ligne change — à la fermeture comme à la rouverture : un arrêt
+    entre les deux laisse un groupe sans responsable, jamais un mandat qui
+    survit à son groupe ou qui lui revient sans avoir été nommé. Demander
+    l'état où le groupe est DÉJÀ — fermer un groupe fermé, rouvrir un groupe
+    ouvert — ne change rien : ni mandat retiré, ni date de fermeture réécrite.
+    Ce qui peut se refuser — le libellé — se juge AVANT le premier retrait :
+    un refus ne change rien. Groupe inconnu : ValueError."""
     c = cle_valide(cle)
     actuel = groupe(conn_factory, c, meta_db, dialect)
     if actuel is None:
@@ -668,10 +682,10 @@ def modifier_groupe(conn_factory, cle, libelle=None, transversal=None, ferme=Non
     if ferme is not None and bool(ferme) == bool(actuel["ferme_le"]):
         ferme = None                # déjà dans cet état : rien à retirer, rien à dater
     quand = now or datetime.now()
-    if ferme is not None:
-        for cid in _tenus_tous(conn_factory, c, meta_db, dialect):
-            doctrine_core.retirer_mandat(conn_factory, cid, c, now=quand, meta_db=meta_db,
-                                         dialect=dialect)
+    retires = _tenus_tous(conn_factory, c, meta_db, dialect) if ferme is not None else []
+    for cid in retires:
+        doctrine_core.retirer_mandat(conn_factory, cid, c, now=quand, meta_db=meta_db,
+                                     dialect=dialect)
     if ferme:
         poser_membres(conn_factory, c, (), now=quand, meta_db=meta_db, dialect=dialect)
     if transversal is not None:
@@ -683,7 +697,7 @@ def modifier_groupe(conn_factory, cle, libelle=None, transversal=None, ferme=Non
         _exec(conn_factory, "UPDATE %s SET %s WHERE `cle`=%s"
               % (_tg(meta_db, dialect), ", ".join("`%s`=%s" % (k, ph) for k in champs), ph),
               tuple(champs.values()) + (c,))
-    return groupe(conn_factory, c, meta_db, dialect)
+    return dict(_groupe_lu(dict(actuel, **champs)), retires=retires)
 
 
 def _compte_actif_lu(conn_factory, compte_id, champ, meta_db=None, dialect="mysql"):
@@ -706,45 +720,71 @@ def _ouvert(conn_factory, cle, meta_db=None, dialect="mysql"):
     return c
 
 
-def nommer_responsable(conn_factory, cle, compte_id, role=None, par=None, now=None,
-                       meta_db=None, dialect="mysql"):
-    """Nomme LE responsable d'un groupe ouvert : ce compte reçoit le mandat
-    du domaine (`doctrine_core.accorder_mandat`), et tout autre compte qui
-    le tenait le perd — un groupe, un responsable. `compte_id` None : le
-    groupe n'a plus de responsable (ses demandes vont au transversal).
-    `role` : le rôle que ses décisions porteront (« la direction
-    commerciale »), jamais un nom — None : celui que ce compte y porte déjà
-    reste ; un texte vide : il n'en porte plus. Rend le numéro du compte
-    nommé, ou None."""
-    c = _ouvert(conn_factory, cle, meta_db, dialect)
+def _comme_vue(champ, vus, actuels):
+    """`vus` : les comptes que la page montrait (None : elle ne le dit pas).
+    `ListeChangee` si ce ne sont plus ceux du groupe : une page ouverte depuis
+    longtemps ne rend pas un droit retiré depuis."""
+    if vus is not None and {_entier(x, "si_inchange") for x in vus} != set(actuels):
+        raise ListeChangee("%s : la liste a changé depuis que cette page l'a lue — à faire : la "
+                           "relire, puis recommencer. Rien n'a été enregistré" % champ)
+
+
+def nommer_responsables(conn_factory, cle, compte_ids, role=None, par=None, now=None,
+                        meta_db=None, dialect="mysql", vus=None):
+    """Pose la liste ENTIÈRE des responsables d'un groupe ouvert : chacun
+    reçoit le mandat du domaine (`doctrine_core.accorder_mandat`), et tout
+    autre compte qui le tenait le perd. Liste vide : le groupe n'a plus de
+    responsable (ses demandes vont au transversal). Un compte qui reste garde
+    son mandat tel quel : son tableau officiel ne se suspend pas. `role` : le
+    rôle que leurs décisions porteront, le même pour tous (« la direction
+    commerciale »), jamais un nom — None : chacun garde le sien ; un texte
+    vide : ils n'en portent plus. `vus` : la liste que la page montrait
+    (`_comme_vue`).
+
+    Tout se juge AVANT la première écriture : un refus ne change rien. Puis
+    les mandats se retirent avant de s'accorder : un arrêt entre les deux en
+    laisse un de moins, jamais un de trop. Rend ce qui a changé : `{"nommes",
+    "retires", "role"}` — les numéros des comptes qui entrent, ceux des
+    comptes qui sortent (un compte fermé qui le tenait encore en est), et
+    vrai si un compte qui reste a changé de rôle."""
+    kw = {"meta_db": meta_db, "dialect": dialect}
+    c, p = _ouvert(conn_factory, cle, **kw), _par(par)
+    voulus = sorted({_entier(x, "responsables") for x in compte_ids or ()})
+    _comme_vue("responsables", vus, [x["compte_id"] for x in _tenus(conn_factory, **kw).get(c, ())])
+    for cid in voulus:
+        _compte_actif_lu(conn_factory, cid, "responsables", **kw)
+    r = doctrine_core.role_de_mandat(role)
     quand = now or datetime.now()
-    cid = None
-    if compte_id is not None:
-        cid = int(_compte_actif_lu(conn_factory, compte_id, "responsable", meta_db,
-                                   dialect)["id"])
-        if role is not None and not str(role).strip():
-            # Un rôle VIDÉ : `accorder_mandat` rendrait le mandat tel qu'il est, avec
-            # l'ancien rôle — il se retire d'abord, et revient sans rôle.
-            tenu = doctrine_core.mandat_actif(conn_factory, cid, c, meta_db, dialect)
-            if tenu is not None and str(tenu.get("role") or "").strip():
-                doctrine_core.retirer_mandat(conn_factory, cid, c, now=quand, meta_db=meta_db,
-                                             dialect=dialect)
-        doctrine_core.accorder_mandat(conn_factory, cid, c, role=role, par=par, now=quand,
-                                      meta_db=meta_db, dialect=dialect)
-    for autre in _tenus_tous(conn_factory, c, meta_db, dialect):
-        if autre != cid:
-            doctrine_core.retirer_mandat(conn_factory, autre, c, now=quand, meta_db=meta_db,
-                                         dialect=dialect)
-    return cid
+    avant = {m["compte_id"]: m["role"] or None for m in doctrine_core.mandats(conn_factory, **kw)
+             if m["domaine"] == c}
+    autrement = [x for x in voulus if role is not None and avant.get(x, r) != r]
+
+    def retirer(cids):
+        for cid in cids:
+            doctrine_core.retirer_mandat(conn_factory, cid, c, now=quand, **kw)
+        return cids
+
+    def les_autres():
+        return [x for x in _tenus_tous(conn_factory, c, **kw) if x not in voulus]
+    retires = retirer(les_autres())
+    retirer(autrement)                          # le mandat revient, avec le nouveau rôle
+    for cid in voulus:
+        doctrine_core.accorder_mandat(conn_factory, cid, c, role=r, par=p, now=quand, **kw)
+    # Un autre enregistrement, au même instant, a pu en nommer d'autres : ils sortent. S'il
+    # finit comme celui-ci, il en reste moins que voulu, jamais un de trop.
+    retires += retirer(les_autres())
+    return {"nommes": [x for x in voulus if x not in avant], "retires": retires,
+            "role": bool(autrement)}
 
 
 def poser_membres(conn_factory, cle, compte_ids, par=None, now=None, meta_db=None,
-                  dialect="mysql"):
+                  dialect="mysql", vus=None):
     """Pose la liste des membres d'un groupe : ceux qui n'y sont plus sont
     retirés (`retire_le`, la ligne reste), les nouveaux ajoutés, les autres
     gardés tels quels. Un compte ajouté est actif, et le groupe ouvert.
-    Rend les numéros des membres, triés."""
-    c = cle_valide(cle)
+    `vus` : la liste que la page montrait (`_comme_vue`). Rend les numéros
+    des membres, triés."""
+    c, p = cle_valide(cle), _par(par)
     voulus = sorted({_entier(x, "membres") for x in compte_ids or ()})
     quand = _dt(now or datetime.now())
     t = _tb(meta_db, dialect)
@@ -753,6 +793,8 @@ def poser_membres(conn_factory, cle, compte_ids, par=None, now=None, meta_db=Non
         conn_factory, "SELECT `compte_id` FROM %s WHERE `groupe`=%s AND `retire_le` IS NULL"
         % (t, ph), (c,))}
     nouveaux = [x for x in voulus if x not in actuels]
+    _comme_vue("membres", vus, [m["compte_id"] for m in _membres(
+        conn_factory, meta_db, dialect).get(c, ())])
     if nouveaux:
         _ouvert(conn_factory, c, meta_db, dialect)
         for x in nouveaux:
@@ -761,7 +803,6 @@ def poser_membres(conn_factory, cle, compte_ids, par=None, now=None, meta_db=Non
     for x in sorted(actuels - set(voulus)):
         _exec(conn_factory, "UPDATE %s SET `retire_le`=%s WHERE `groupe`=%s AND `compte_id`=%s "
               "AND `retire_le` IS NULL" % (t, ph, ph, ph), (quand, c, x))
-    p = _par(par)
     for x in nouveaux:
         _exec(conn_factory, "INSERT INTO %s (`groupe`, `compte_id`, `depuis`, `par`) VALUES "
               "(%s, %s, %s, %s)" % (t, ph, ph, ph, ph), (c, x, quand, p))
@@ -780,7 +821,7 @@ def groupes_de(conn_factory, compte_id, meta_db=None, dialect="mysql"):
 
 def texte_perimetres(groupes_):
     """Pur : la ligne du brief qui nomme les groupes — ce que `domaine`
-    peut valoir pour qu'une règle aille à son responsable. Aucun groupe : ''."""
+    peut valoir pour qu'une règle aille à ses responsables. Aucun groupe : ''."""
     ouverts = [g for g in groupes_ or () if not g.get("ferme_le")]
     if not ouverts:
         return ""
@@ -826,15 +867,37 @@ def _decideurs(carte, groupe_):
     return {"ids": frozenset(carte["admins"]), "par": "superadmin", "groupe": g}
 
 
+def _domaines_connus(conn_factory, meta_db=None, dialect="mysql"):
+    """Les domaines qui existent ici : celui d'un groupe ouvert, d'un mandat,
+    ou d'une règle déjà écrite. Un domaine mal écrit n'en est pas un."""
+    ecrits = _lire(conn_factory, "SELECT DISTINCT `domaine` FROM %s WHERE `domaine` IS NOT NULL"
+                   % doctrine_core._tv(meta_db, dialect))
+    connus = {str(r.get("domaine") or "").strip().lower() for r in ecrits}
+    connus |= {g["cle"] for g in _groupes_lus(conn_factory, meta_db, dialect)
+               if not g["ferme_le"]}
+    return (connus | set(_tenus(conn_factory, meta_db, dialect))) - {""}
+
+
+def domaines_a_defaut(conn_factory, compte_id, meta_db=None, dialect="mysql"):
+    """Les domaines connus que PERSONNE ne tient, et dont ce compte décide à
+    ce titre — il est responsable d'un groupe transversal, à défaut superadmin
+    (`decideurs`) — → leurs clés, triées ; [] pour tout autre compte."""
+    carte = _carte(conn_factory, meta_db, dialect)
+    if _entier(compte_id, "compte") not in (carte["transversaux"] or carte["admins"]):
+        return []
+    return sorted(d for d in _domaines_connus(conn_factory, meta_db, dialect)
+                  if not carte["tenus"].get(d))
+
+
 def decideurs(conn_factory, groupe_, meta_db=None, dialect="mysql"):
     """Qui décide d'une demande de ce périmètre (`groupe_` : sa clé, ou
     None) → `{"ids": les numéros des comptes, "par": "responsable" |
-    "transversal" | "superadmin", "groupe"}` : le responsable du périmètre
+    "transversal" | "superadmin", "groupe"}` : les responsables du périmètre
     (le mandat de son domaine, tenu par un compte actif — un mandat
-    d'avant les groupes compte de même) ; à défaut les responsables des
-    groupes transversaux ouverts ; à défaut les superadmins actifs. `ids`
-    vide : personne ne peut décider (aucun superadmin actif) — la demande
-    attend."""
+    d'avant les groupes compte de même) ; à défaut ceux des groupes
+    transversaux ouverts ; à défaut les superadmins actifs. Un seul suffit :
+    le premier qui répond décide. `ids` vide : personne ne peut décider
+    (aucun superadmin actif) — la demande attend."""
     return _decideurs(_carte(conn_factory, meta_db, dialect), groupe_)
 
 
@@ -1020,6 +1083,14 @@ def _lue(d, lisible):
     return isinstance(vu, bool) and vu
 
 
+def _ressort(conn_factory, cid, carte, meta_db=None, dialect="mysql"):
+    """Les périmètres dont ce compte décide aujourd'hui, parmi ceux où une règle
+    a été proposée (None : « sans domaine »)."""
+    return [r["groupe"] for r in _lire(
+        conn_factory, "SELECT DISTINCT `groupe` AS `groupe` FROM %s" % _td(meta_db, dialect))
+        if cid in _decideurs(carte, r["groupe"])["ids"]]
+
+
 def a_decider(conn_factory, compte_id, lisible=None, limite=LIMITE_MAX, meta_db=None,
               dialect="mysql", carte=None):
     """→ `(demandes, masquees)` : les demandes PROPOSÉES dont ce compte
@@ -1037,10 +1108,7 @@ def a_decider(conn_factory, compte_id, lisible=None, limite=LIMITE_MAX, meta_db=
     cid = _entier(compte_id, "compte")
     carte = carte or _carte(conn_factory, meta_db, dialect)
     t, ph = _td(meta_db, dialect), _ph(dialect)
-    siens = [r["groupe"] for r in _lire(
-        conn_factory, "SELECT DISTINCT `groupe` AS `groupe` FROM %s WHERE `etat`=%s OR "
-        "(`etat`=%s AND `version_id` IS NULL)" % (t, ph, ph), ("proposee", "validee"))
-        if cid in _decideurs(carte, r["groupe"])["ids"]]
+    siens = _ressort(conn_factory, cid, carte, meta_db, dialect)
     ou, valeurs = _dans_les_groupes(siens, ph)
     if ou is None:
         return [], 0
@@ -1116,17 +1184,14 @@ def gestes_de(d, a_moi, decide):
         ["retirer"] if a_moi and d["etat"] in EN_COURS else [])
 
 
-def _repondues(conn_factory, cid, a_lui, etats, meta_db=None, dialect="mysql"):
-    """Les règles que ce compte a proposées et auxquelles un AUTRE a répondu (`a_lui`), ou
-    celles des autres auxquelles il a lui-même répondu, à ces `etats` ; la dernière réponse
-    d'abord. Une acceptation interrompue y est."""
-    ph = _ph(dialect)
+def _repondues(conn_factory, ou, valeurs, etats, meta_db=None, dialect="mysql"):
+    """Les règles décidées, à ces `etats`, parmi celles que `ou` garde ; la dernière
+    réponse d'abord. Une acceptation interrompue y est."""
     return [_propre(r) for r in _lire(
-        conn_factory, "SELECT * FROM %s WHERE `%s`=%s AND `%s`<>%s AND `etat` IN (%s) ORDER BY "
-        "`decide_le` DESC, `id` DESC LIMIT %d" % (
-            _td(meta_db, dialect), "auteur_id" if a_lui else "decide_par_id", ph,
-            "decide_par_id" if a_lui else "auteur_id", ph, ", ".join([ph] * len(etats)),
-            demandes_core.CLOSES_MAX), (cid, cid) + tuple(etats))]
+        conn_factory, "SELECT * FROM %s WHERE %s AND `etat` IN (%s) "
+        "ORDER BY `decide_le` DESC, `id` DESC LIMIT %d" % (
+            _td(meta_db, dialect), ou, ", ".join([_ph(dialect)] * len(etats)),
+            demandes_core.CLOSES_MAX), tuple(valeurs) + tuple(etats))]
 
 
 def en_demandes(conn_factory, compte, lisible=None, meta_db=None, dialect="mysql"):
@@ -1137,20 +1202,29 @@ def en_demandes(conn_factory, compte, lisible=None, meta_db=None, dialect="mysql
     `a_decider`, `masquees` : la file de qui décide (`a_decider`). `miennes` :
     celles qu'il a proposées et qui attendent quelqu'un d'autre — même quand leur
     acceptation s'est interrompue —, celles qu'on lui renvoie, celles qu'un autre a
-    tranchées. `a_preciser`, `closes` : celles des autres auxquelles il a posé une
-    question, ou qu'il a tranchées, et qu'il lit encore. `decide` : il est responsable
-    d'un domaine, ou décide du reste. Les règles qu'il garde pour lui sont dans
-    « Règles et cap »."""
-    kw = {"meta_db": meta_db, "dialect": dialect}
+    tranchées. `a_preciser`, `closes` : celles des autres, auxquelles il a posé une
+    question ou répondu — lui, ou quelqu'un d'autre qui décide du même domaine, leur
+    auteur compris —, et qu'il lit. Celle que son auteur met en vigueur en l'écrivant
+    n'attendait personne : elle n'y est pas, sauf si elle en reprend une autre
+    (`suite_de`), qu'il avait peut-être sous les yeux. `decide` : il est responsable d'un
+    domaine, ou décide du reste. Les règles qu'il garde pour lui sont dans « Règles et
+    cap »."""
+    kw, ph = {"meta_db": meta_db, "dialect": dialect}, _ph(dialect)
     cid, carte = _entier(compte["id"], "compte"), _carte(conn_factory, **kw)
     file, masquees = a_decider(conn_factory, cid, lisible, carte=carte, **kw)
     a_lui, tranchees = {d["id"] for d in file}, ("validee", "refusee")
     siennes = [d for d in demandes(conn_factory, auteur_id=cid, limite=LIMITE_MAX, etats=(
-        "proposee", "a_reformuler"), **kw) + _repondues(conn_factory, cid, True, tranchees, **kw)
-        if d["id"] not in a_lui]
+        "proposee", "a_reformuler"), **kw) + _repondues(
+            conn_factory, "`auteur_id`=%s AND `decide_par_id`<>`auteur_id`" % ph, (cid,),
+            tranchees, **kw) if d["id"] not in a_lui]
+    ou, valeurs = _dans_les_groupes(_ressort(conn_factory, cid, carte, **kw), ph)
+    # Mise en vigueur en l'écrivant, une règle est décidée à l'instant où elle est proposée.
+    des_autres = ("`auteur_id`<>%s AND (`decide_par_id`<>`auteur_id` OR "
+                  "`decide_le`<>`proposee_le` OR `suite_de` IS NOT NULL) AND "
+                  "(`decide_par_id`=%s%s)" % (ph, ph, " OR " + ou if ou else ""))
     repondues = [d for d in avec_cibles(conn_factory, [
         x for etats in (("a_reformuler",), tranchees)
-        for x in _repondues(conn_factory, cid, False, etats, **kw)], **kw)
+        for x in _repondues(conn_factory, des_autres, (cid, cid) + valeurs, etats, **kw)], **kw)
         if not d["interrompue"] and _lue(d, lisible)]
     vues = _vues(conn_factory, siennes, **kw)
 
@@ -1225,17 +1299,18 @@ def marquer_vues(conn_factory, compte_id, geste="lire", did=None, meta_db=None,
 
 def lue_par(conn_factory, did, compte, lisible=None, meta_db=None, dialect="mysql"):
     """Une règle que ce compte a le droit de lire → `(la règle, vrai s'il en
-    décide)` : son auteur, à tout état ; qui en décide, tant qu'elle attend ; et qui
-    l'a tranchée. Ces deux-là la lisent avec ce qu'elle vise (`avec_cibles`), s'ils
-    en lisent les sources, et savent si le compte de son auteur est fermé (`parti`).
-    `PasLeSien` sinon, comme un numéro inconnu."""
+    décide)` : son auteur, à tout état ; qui en décide, tant qu'elle attend, puis une
+    fois décidée, par lui ou par un autre ; et qui l'a tranchée. Ceux-là la lisent avec
+    ce qu'elle vise (`avec_cibles`), s'ils en lisent les sources, et savent si le compte
+    de son auteur est fermé (`parti`). `PasLeSien` sinon, comme un numéro inconnu."""
     cid = _entier((compte or {}).get("id"), "compte")
     kw = {"meta_db": meta_db, "dialect": dialect}
     d = demande(conn_factory, did, **kw)
     if d is None:
         raise PasLeSien(demandes_core.INCONNUE)
-    decide = attend(d) and cid in decideurs(conn_factory, d["groupe"], **kw)["ids"]
-    if decide or d["decide_par_id"] == cid:
+    du_ressort = cid in decideurs(conn_factory, d["groupe"], **kw)["ids"]
+    decide = du_ressort and attend(d)
+    if decide or d["decide_par_id"] and (du_ressort or d["decide_par_id"] == cid):
         vue = avec_cibles(conn_factory, [dict(d)], **kw)[0]
         if _lue(vue, lisible):
             try:
@@ -1250,7 +1325,8 @@ def lue_par(conn_factory, did, compte, lisible=None, meta_db=None, dialect="mysq
 
 def servie(conn_factory, d, compte, decide, meta_db=None, dialect="mysql", root=None):
     """Une règle en entier, dans la forme de `demandes_core.servie` : son texte, son
-    parcours, et les gestes ouverts à ce compte (`gestes_de`)."""
+    parcours, et les gestes ouverts à ce compte (`gestes_de`). `a_plusieurs` : elle
+    attend ce compte et d'autres que son auteur, qui liront la réponse."""
     kw = {"meta_db": meta_db, "dialect": dialect}
     ids = decideurs(conn_factory, d["groupe"], **kw)["ids"] if attend(d) else ()
     vue = en_demande(d, next(iter(ids)) if len(ids) == 1 else None)
@@ -1263,27 +1339,34 @@ def servie(conn_factory, d, compte, decide, meta_db=None, dialect="mysql", root=
                       "depot": False, "moi": d["decide_par_id"] == compte.get("id"),
                       "qui": s["repond_par"]})
     return dict(s, texte=vue["texte"], verifie=None, gestes=gestes_de(d, s["a_moi"], decide),
+                a_plusieurs=decide and bool(set(ids) - {compte.get("id"), d["auteur_id"]}),
                 suivi=suivi if d["etat"] != "personnelle" else [])
 
 
 # ── les demandes : écrire ───────────────────────────────────────────────────
 
-def _plafond(conn_factory, auteur_id, quand, du_depot=False, meta_db=None, dialect="mysql"):
-    """Le plafond du jour, compté par PROVENANCE : ce que le dépôt dépose au
-    nom d'un compte n'entame pas ce que ce compte écrit sous sa session, et
-    son refus ne dit rien de ce qui s'y écrit."""
+def _plafond(conn_factory, auteur_id, quand, porte, attend=False, meta_db=None, dialect="mysql"):
+    """Le plafond du jour, compté par PORTE : ce que le dépôt dépose au nom
+    d'un compte, ou ce que son Claude écrit, n'entame pas ce qu'il écrit
+    lui-même au cockpit — et le refus de l'un ne dit rien des autres.
+    `attend` : au cockpit, les seules règles dont leur auteur n'a pas décidé
+    (proposées, ou gardées pour lui), au plafond ordinaire."""
+    plafond = PLAFOND_COCKPIT_JOUR if porte == "web" and not attend else PLAFOND_DEMANDES_JOUR
     debut = quand.replace(hour=0, minute=0, second=0, microsecond=0)
     ph = _ph(dialect)
     row = _lire(conn_factory,
                 "SELECT COUNT(*) AS `n` FROM %s WHERE `auteur_id`=%s AND `cree_le`>=%s AND "
-                "`cree_le`<%s AND `porte`%s%s"
-                % (_td(meta_db, dialect), ph, ph, ph, "=" if du_depot else "<>", ph),
-                (int(auteur_id), _dt(debut), _dt(debut + timedelta(days=1)), "cli"),
+                "`cree_le`<%s AND `porte`=%s%s" % (
+                    _td(meta_db, dialect), ph, ph, ph, ph,
+                    " AND (`decide_par_id` IS NULL OR `decide_par_id`<>`auteur_id`)"
+                    if attend else ""),
+                (int(auteur_id), _dt(debut), _dt(debut + timedelta(days=1)), porte),
                 fetch="one")
-    if int((row or {}).get("n") or 0) >= PLAFOND_DEMANDES_JOUR:
-        raise ValueError("plafond : %d règles par compte et par jour%s, atteint pour le %s — à "
+    if int((row or {}).get("n") or 0) >= plafond:
+        raise ValueError("plafond : %d règles%s par compte et par jour%s, atteint pour le %s — à "
                          "faire : reprendre demain, ou réunir les prochaines en une seule"
-                         % (PLAFOND_DEMANDES_JOUR, " depuis le dépôt" if du_depot else "",
+                         % (plafond, " proposées ou gardées pour soi," if attend else "",
+                            " depuis le dépôt" if porte == "cli" else "",
                             debut.strftime("%Y-%m-%d")))
 
 
@@ -1291,7 +1374,7 @@ def _partage(valeur):
     p = str(valeur or "").strip().lower()
     if p not in PARTAGES:
         raise ValueError("partage : inconnu ou absent — à faire : personnelle (la règle ne sert "
-                         "qu'à son auteur) ou commune (elle est proposée au responsable de son "
+                         "qu'à son auteur) ou commune (elle est proposée aux responsables de son "
                          "domaine)")
     return p
 
@@ -1384,6 +1467,26 @@ def _perimetres_des(conn_factory, versions_, meta_db=None, dialect="mysql"):
     return out
 
 
+def avec_decideurs(conn_factory, versions_, compte_id, meta_db=None, dialect="mysql"):
+    """Pose sur chaque version EN VIGUEUR le `perimetre` de son sujet — celui
+    des règles de son ancre parmi celles-ci, None s'il n'y en a pas ou s'il y
+    en a plusieurs (`_perimetre_touche`) — et `decide` : ce compte en décide,
+    ce qu'il y change s'applique tout de suite. Un « décidé » demande aussi de
+    décider de SON domaine. → les mêmes versions."""
+    cid, carte = _entier(compte_id, "compte"), _carte(conn_factory, meta_db, dialect)
+    lus = _perimetres_des(conn_factory, versions_, meta_db, dialect)
+    par_ancre = {}
+    for v in versions_ or ():
+        du_cadre = v.get("genre") == doctrine_core.CADRE
+        par_ancre.setdefault(v["ancre"], set()).add(None if du_cadre else lus.get(int(v["id"])))
+    for v in versions_ or ():
+        portes = par_ancre[v["ancre"]]
+        v["perimetre"] = next(iter(portes)) if len(portes) == 1 else None
+        exiges = [v["perimetre"]] + ([v["domaine"]] if v.get("nature") == "decide" else [])
+        v["decide"] = all(cid in _decideurs(carte, g)["ids"] for g in exiges)
+    return versions_
+
+
 def avec_perimetres(conn_factory, versions_, meta_db=None, dialect="mysql"):
     """Pose sur chaque version son `perimetre` — la clé du groupe dont elle
     relève, ou None (`_perimetres_des`). → les mêmes versions."""
@@ -1399,12 +1502,13 @@ def avec_perimetres(conn_factory, versions_, meta_db=None, dialect="mysql"):
 # en entier ; à la validation d'un dépôt, il ne remonte jamais tel quel
 # (`NeSeValidePlus`, le champ seul).
 AUTRE_DOMAINE = ("domaine : ce sujet dépend déjà du domaine « %s », celui des règles en vigueur "
-                 "sur cette ancre — à faire : écris-la sans domaine, ou avec celui-là : son "
-                 "responsable décidera, et il faut son mandat pour y écrire une règle « décidé ». "
-                 "Un sujet ne change de domaine qu'une fois ses règles retirées")
+                 "sur cette ancre — à faire : écris-la sans domaine, ou avec celui-là : qui en "
+                 "décide répondra. "
+                 "Pour changer un sujet de domaine, il faut décider des deux, et remplacer toutes "
+                 "ses règles")
 
 
-def _perimetre_touche(declare, a_defaut, des_versions):
+def _perimetre_touche(declare, a_defaut, des_versions, deplacer=None):
     """De quel périmètre relève une demande → `(sa clé, ou None ; les
     périmètres qu'elle touche, quand il y en a plus d'un)`. Sans la base.
 
@@ -1416,18 +1520,19 @@ def _perimetre_touche(declare, a_defaut, des_versions):
     le groupe de l'auteur ne compte plus. Quand elles relèvent toutes d'UN
     périmètre, un domaine déclaré qui n'est pas le leur est REFUSÉ
     (ValueError, `AUTRE_DOMAINE`) : déclarer un autre domaine ne choisit pas
-    qui décide. Une ancre qui porte déjà plusieurs périmètres, ou une règle
-    sans périmètre sur laquelle la demande nomme un domaine : elle touche
-    plus d'un périmètre et ne relève d'aucun (None) — qui décide du reste
-    en décide. `touche` les nomme, triés, None en dernier pour une règle
-    sans périmètre."""
+    qui décide — sauf si `deplacer(le leur, le déclaré)` le permet : l'auteur
+    décide des deux (`demander`). Une ancre qui porte déjà plusieurs
+    périmètres, ou une règle sans périmètre sur laquelle la demande nomme un
+    domaine : elle touche plus d'un périmètre et ne relève d'aucun (None) —
+    qui décide du reste en décide. `touche` les nomme, triés, None en dernier
+    pour une règle sans périmètre."""
     declare = str(declare or "").strip().lower() or None
     if not des_versions:
         return declare or a_defaut or None, []
     portes = set(des_versions)
     if len(portes) == 1 and None not in portes:
         (seul,) = portes
-        if declare and declare != seul:
+        if declare and declare != seul and not (deplacer and deplacer(seul, declare)):
             raise ValueError(AUTRE_DOMAINE % seul)
         return seul, []
     touches = portes | ({declare} if declare else set())
@@ -1436,7 +1541,7 @@ def _perimetre_touche(declare, a_defaut, des_versions):
     return None, sorted(g for g in touches if g) + ([None] if None in touches else [])
 
 
-def _perimetre(conn_factory, p, auteur_id, vues, meta_db=None, dialect="mysql"):
+def _perimetre(conn_factory, p, auteur_id, vues, meta_db=None, dialect="mysql", deplacer=None):
     """Le périmètre d'une entrée (`_perimetre_touche`), sur les versions en
     vigueur de son ancre que son auteur lit (`vues`) ; sur une ancre libre,
     son domaine, à défaut le groupe de son auteur s'il n'appartient qu'à un
@@ -1450,7 +1555,7 @@ def _perimetre(conn_factory, p, auteur_id, vues, meta_db=None, dialect="mysql"):
         return None, []
     if vues:
         return _perimetre_touche(p.get("domaine"), None, list(_perimetres_des(
-            conn_factory, vues, meta_db, dialect).values()))
+            conn_factory, vues, meta_db, dialect).values()), deplacer)
     siens = [] if p.get("domaine") else groupes_de(conn_factory, auteur_id, meta_db, dialect)
     return _perimetre_touche(p.get("domaine"), siens[0] if len(siens) == 1 else None, ())
 
@@ -1522,7 +1627,8 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
     groupe de son auteur) ; `touche` : les périmètres qu'elle touche quand
     il y en a plus d'un — elle ne relève alors d'aucun, et va à qui décide
     du reste. Un `domaine` qui n'est pas celui des règles en vigueur sur son
-    ancre est refusé (`AUTRE_DOMAINE`).
+    ancre est refusé (`AUTRE_DOMAINE`), sauf à qui décide des deux — celui
+    qu'il déclare existe déjà — et remplace toutes ces règles.
 
     L'entrée est jugée comme une écriture de la doctrine vivante
     (`doctrine_core.juger`, mêmes juges, mêmes exceptions) : ses champs, ses
@@ -1547,9 +1653,10 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
       personnel non plus : ce qu'elle écrirait là serait servi au Claude
       d'un compte sans que personne l'ait relu ;
     - « commune » : si l'auteur DÉCIDE du périmètre de sa règle — il en est
-      le responsable, ou personne d'autre n'en décide et il est de ceux
+      responsable, ou ce périmètre n'a pas de responsable et il est de ceux
       qui décident du reste —, elle est validée aussitôt : écrite dans la
-      doctrine vivante (`version`), la demande rangée `validee`. Sinon
+      doctrine vivante (`version`), la demande rangée `validee` ; il y
+      remplace et retire toute règle, quelle que soit sa nature. Sinon
       elle est `proposee`, et attend la décision (`par` dit de qui). La
       porte `cli` propose toujours : elle n'exerce aucune autorité.
 
@@ -1569,11 +1676,12 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
     (`avertissement`) :
     elle ne pourrait pas être décidée telle quelle.
 
-    Le plafond du jour (`PLAFOND_DEMANDES_JOUR`) se compte ici, avant toute
-    lecture de l'ancre, par provenance — le dépôt d'un côté, la session de
-    l'autre (`_plafond`). Les juges d'une porte ne servent qu'une fois
-    (`sources_connues` se referme) : l'entrée n'est jugée qu'une fois, par
-    `ecrire` quand elle s'écrit aussitôt, par `juger` sinon."""
+    Le plafond du jour se compte ici, avant toute lecture de l'ancre, porte
+    par porte (`_plafond`) ; au cockpit, une règle dont l'auteur ne décide
+    pas se compte encore après, au plafond ordinaire. Les juges d'une porte
+    ne servent qu'une fois (`sources_connues` se referme) : l'entrée n'est
+    jugée qu'une fois, par `ecrire` quand elle s'écrit aussitôt, par `juger`
+    sinon."""
     if porte not in PORTES:
         raise ValueError("porte : inconnue — à faire : une de %s (c'est l'appelant qui la pose)"
                          % ", ".join(PORTES))
@@ -1596,7 +1704,7 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
                              "reprendre — à faire : écris-en une nouvelle, sans suite_de"
                              % (reprise["id"], LIBELLES_ETATS.get(reprise["etat"],
                                                                   reprise["etat"])))
-    _plafond(conn_factory, auteur_id, quand, du_depot, **kw)
+    _plafond(conn_factory, auteur_id, quand, porte, **kw)
     p = doctrine_core._valider(entree, porte, quand)          # les champs : pur, sans la base
     if partage == "personnelle":
         if p["nature"] == "decide":
@@ -1606,7 +1714,7 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
         if porte == "cli":
             raise ValueError("partage : depuis le dépôt, une règle ne peut pas être personnelle, "
                              "car la ligne de commande ne vérifie pas qui signe — à faire : "
-                             "partage commune (elle est proposée à son responsable), ou écris-la "
+                             "partage commune (elle est proposée à qui en décide), ou écris-la "
                              "avec ton compte, au cockpit ou par le MCP")
     # Une ancre, une demande en cours par auteur — celles du dépôt à part : la porte
     # `cli` ne voit que ce qu'elle a déposé, et ses dépôts ne gênent pas la session.
@@ -1626,8 +1734,16 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
     # n'est pas au circuit de viser à la place de son auteur.
     a_cote = (sorted(int(v["id"]) for v in vues)
               if p["relation"] == "complete" and not p["remplace"] else [])
-    groupe_, touche = _perimetre(conn_factory, p, auteur_id, vues, **kw)
     carte = _carte(conn_factory, **kw)
+
+    def deplacer(du, au):
+        """Du domaine `du` au domaine `au` : son auteur décide des deux."""
+        return (all(auteur_id in _decideurs(carte, g)["ids"] for g in (du, au))
+                and au in _domaines_connus(conn_factory, **kw))
+    en_entier = (partage == "commune" and not du_depot and p["relation"] == "remplace"
+                 and {int(v["id"]) for v in vues} <= set(p["remplace"]))
+    groupe_, touche = _perimetre(conn_factory, p, auteur_id, vues, **kw,
+                                 deplacer=deplacer if en_entier else None)
     qui = _decideurs(carte, groupe_)
     out = {"ancre": p["ancre"], "groupe": groupe_, "par": qui["par"]}
     if touche:
@@ -1662,7 +1778,7 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
         reprendre()
         try:
             res = doctrine_core.ecrire(conn_factory, entree, compte, porte=porte, now=quand,
-                                       plafond=False, **juges, **kw)
+                                       plafond=False, qui_decide=True, **juges, **kw)
         except BaseException:
             rendre()
             raise
@@ -1674,6 +1790,8 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
         if res.get("avertissement"):
             out["avertissement"] = res["avertissement"]
         return out
+    if porte == "web":
+        _plafond(conn_factory, auteur_id, quand, porte, attend=True, **kw)
     p = doctrine_core.juger(conn_factory, entree, compte, porte=porte, now=quand, plafond=False,
                             **juges, **kw)
     etat = "personnelle" if partage == "personnelle" else "proposee"
@@ -1694,7 +1812,7 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
                 for s in v.get("sources") or () if s not in p["sources"]], lit):
             out["avertissement"] = ("aucune des personnes qui décident de ce domaine n'a accès à "
                                     "ses sources : personne ne pourra l'accepter telle quelle — à "
-                                    "faire : choisir un domaine dont le responsable a accès à ces "
+                                    "faire : choisir un domaine dont un responsable a accès à ces "
                                     "données, ou le dire à un superadmin")
         elif p["genre"] == doctrine_core.CADRE:
             out["avertissement"] = ("une section du cadre : une fois acceptée, tout le monde la "
@@ -1985,15 +2103,16 @@ def celle_a_decider(conn_factory, did, compte, lisible=None, meta_db=None, diale
     vise (`avec_cibles`). `PasLeSien` — le même refus qu'un numéro inconnu —
     si ce compte ne décide pas de son périmètre, ne la lit pas (`lisible`,
     le juge de la porte sous SON profil), ou si elle n'est plus à décider
-    sans qu'il l'ait écrite ou décidée. Ce que `decider` et la relecture
-    (`relecture_core`) exigent du compte, écrit une fois. Lecture seule."""
+    sans que personne en ait décidé, et qu'elle n'est pas la sienne. Ce que
+    `decider` et la relecture (`relecture_core`) exigent du compte, écrit une
+    fois. Lecture seule."""
     par_id, par, _ = doctrine_core.compte_actif(compte)
     kw = {"meta_db": meta_db, "dialect": dialect}
     d = demande(conn_factory, did, **kw)
     if d is not None:
         avec_cibles(conn_factory, [d], **kw)
     if (d is None or par_id not in decideurs(conn_factory, d["groupe"], **kw)["ids"]
-            or not attend(d) and par_id not in (d["auteur_id"], d["decide_par_id"])
+            or not attend(d) and par_id != d["auteur_id"] and not d["decide_par_id"]
             or not _lue(d, lisible)):
         raise PasLeSien("demande : aucune demande à décider par ton compte sous ce numéro")
     return d, par_id, par
@@ -2025,7 +2144,8 @@ def decider(conn_factory, did, compte, verdict, motif=None, *, lisible=None, jug
       mesurent pas (`doctrine_core.DroitsNonMesurables`) remontent tels
       quels : c'est une panne, pas un refus ;
     - `refuser` et `reformuler` exigent un `motif` (1 à 2 000 caractères,
-      sans adresse ni secret) : l'auteur le lit.
+      sans adresse ni secret) : l'auteur le lit, et les autres comptes qui
+      décident de la demande aussi (`lue_par`).
 
     `lisible(demande) -> bool` : le juge de lecture de la porte — ce qu'il
     faut lire pour en décider (`a_lire` : ses sources, et celles des

@@ -37,6 +37,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from core import db_core
+
 from etl import meta
 from etl.db_dwh import CHARSET, COLLATION, dwh_conn
 
@@ -120,10 +122,10 @@ def run():
     lues = ecrites = 0
     conn = dwh_conn(None)
     try:
-        with conn.cursor() as cur:
-            cur.execute("CREATE TABLE IF NOT EXISTS `%s`.`%s` (%s, PRIMARY KEY (`id`)) "
-                        "ENGINE=InnoDB DEFAULT CHARSET=%s COLLATE=%s"
-                        % (CIBLE, TABLE, DDL, CHARSET, COLLATION))
+        db_core.creer_table(
+            lambda: conn, "CREATE TABLE IF NOT EXISTS `%s`.`%s` (%s, PRIMARY KEY (`id`)) "
+                          "ENGINE=InnoDB DEFAULT CHARSET=%s COLLATE=%s"
+                          % (CIBLE, TABLE, DDL, CHARSET, COLLATION))
         depuis = meta.effective_watermark(meta.get_state(SOURCE, TABLE))
         params = {"limit": PAR_PAGE, "page": 1}
         if depuis is not None:

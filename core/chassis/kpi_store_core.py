@@ -41,7 +41,7 @@ import hashlib
 import inspect
 import json
 
-from core.db_core import executer as _exec, meta_table
+from core.db_core import creer_table, executer as _exec, meta_table
 
 # La longueur d'une clé de KPI. 64 suffit largement et tient dans un index
 # avec la date sans dépasser la limite.
@@ -107,7 +107,7 @@ def assurer_schema(conn_factory):
     au lieu de continuer en silence — c'est la règle du nommage
     (docs/method/methode.md, § 7)."""
     for stmt in _ddl():
-        _exec(conn_factory, stmt)
+        creer_table(conn_factory, stmt)
     return True
 
 

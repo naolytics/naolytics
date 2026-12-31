@@ -1,6 +1,6 @@
 # Les composants d'autres auteurs
 
-Ces composants ne sont pas de Naolytics. Chacun garde sa licence.
+Chacun de ces composants garde sa licence.
 
 | Composant | Où il est | Auteurs | Licence |
 |---|---|---|---|

@@ -38,6 +38,8 @@ import argparse
 import os
 import sys
 
+from core import db_core
+
 from etl import meta
 from etl.db_dwh import CHARSET, COLLATION, dwh_conn
 
@@ -74,10 +76,10 @@ def _source():
 
 
 def _creer(conn, table, spec, suffixe=""):
-    with conn.cursor() as cur:
-        cur.execute("CREATE TABLE IF NOT EXISTS `%s`.`%s%s` (%s, PRIMARY KEY (`%s`)) "
-                    "ENGINE=InnoDB DEFAULT CHARSET=%s COLLATE=%s"
-                    % (CIBLE, table, suffixe, spec["ddl"], spec["cle"], CHARSET, COLLATION))
+    db_core.creer_table(
+        lambda: conn, "CREATE TABLE IF NOT EXISTS `%s`.`%s%s` (%s, PRIMARY KEY (`%s`)) "
+                      "ENGINE=InnoDB DEFAULT CHARSET=%s COLLATE=%s"
+                      % (CIBLE, table, suffixe, spec["ddl"], spec["cle"], CHARSET, COLLATION))
 
 
 def _ecrire(conn, table, colonnes, lignes, suffixe=""):

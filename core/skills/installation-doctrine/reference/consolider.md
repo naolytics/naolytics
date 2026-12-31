@@ -12,8 +12,8 @@ conduit ce travail ; cette page dit comment le faire.
 
 Trois à cinq chiffres de référence sont réconciliés par deux chemins et
 rejoués chaque nuit. Chaque périmètre de l'entreprise a son groupe et
-son responsable — l'autorité que « Qui décide de quoi » nomme —, qui
-tient le mandat de son domaine : il y écrit ses décisions, en
+au moins un responsable — l'autorité que « Qui décide de quoi » nomme —,
+qui tient le mandat de son domaine : il y écrit ses décisions, en
 « décidé », et y décide des règles que les équipes proposent.
 Une restauration de sauvegarde a été essayée, l'exploitant reçoit ses
 alertes. Une explication donnée par un salarié aide un autre salarié, avec
@@ -41,12 +41,12 @@ qu'une connaissance se transmet.
   trouves auprès des personnes qui le portent — le dirigeant, la finance,
   l'opérationnel le plus ancien, qui a construit ou maintient les
   systèmes —, par de courts échanges que tu conduis.
-- **Pour chaque domaine de « Qui décide de quoi », le compte de son
-  autorité, et les comptes dont les règles lui reviennent** : le premier
-  sera le responsable du groupe de ce domaine — il y écrira du « décidé »
-  et y validera les règles proposées —, les autres ses membres, que le
-  superadmin y range. Et le périmètre qui tranche ce qui n'en a pas : un
-  groupe transversal, la direction le plus souvent.
+- **Pour chaque domaine de « Qui décide de quoi », le ou les comptes de
+  son autorité, et ceux dont les règles lui reviennent** : les premiers
+  seront les responsables du groupe de ce domaine — ils y écriront du
+  « décidé » et y valideront les règles proposées —, les autres ses
+  membres, que le superadmin y range. Et le périmètre qui tranche ce qui
+  n'en a pas : un groupe transversal, la direction le plus souvent.
 - **Le rôle qui exploite l'instance et reçoit les alertes**, et le canal
   par lequel elles lui arrivent.
 - **Le compte de qui fera évoluer la BI au quotidien** : la personne que
@@ -119,27 +119,28 @@ qu'une connaissance se transmet.
    dans Administration › Groupes, un groupe par domaine, sous le nom de
    ce domaine tel que `mandats --suggerer` l'imprime — c'est alors sa
    clé, qui ne change plus ; son nom, lui, se change ensuite —, y nomme
-   son responsable et y range ses membres ; un groupe transversal décide
-   de ce qui n'a pas de
-   périmètre, de ce qui en touche plusieurs, et de ce dont le groupe n'a
-   pas de responsable. Le nom d'un groupe et le rôle de son responsable
-   se lisent de tous les comptes : ni nom de personne, ni projet
-   confidentiel. Nommer le
-   responsable lui donne le mandat du domaine : le seul droit d'écrire
-   du « décidé », en base, et celui de décider des règles proposées dans
-   ce périmètre — qu'il ne décide que si son profil lit leurs sources,
-   et celles des règles qu'elles visent. Un groupe n'a qu'un
-   responsable : le nommer retire ce mandat à tout autre compte qui le
-   tenait, et les autres rôles du domaine n'en reçoivent pas — ils sont
-   membres du groupe, et proposent. Les tableaux officiels qu'un compte
-   ainsi retiré tenait sur ce domaine se disent suspendus (méthode
-   § 6) : le superadmin le sait avant de nommer. Une règle relève du
-   périmètre de celles qui sont déjà en vigueur sur son sujet, et n'y
-   nomme pas un autre domaine : le responsable d'un groupe ne défait
-   pas seul la règle d'un autre.
+   ses responsables et y range ses membres ; un groupe transversal décide
+   de ce qui n'a pas de périmètre, de ce qui en touche plusieurs, et de ce
+   dont le groupe n'a pas de responsable. Le nom d'un groupe et le rôle de
+   ses responsables se lisent de tous les comptes : ni nom de personne, ni
+   projet confidentiel. Nommer un responsable lui donne le mandat du
+   domaine : seuls les responsables y écrivent alors du « décidé », en
+   base, et décident des règles proposées dans ce périmètre — quand leur
+   profil lit leurs sources, et celles des règles qu'elles visent. Un
+   groupe peut avoir plusieurs responsables, sous un même rôle : le
+   premier qui répond décide. Si « Qui décide de quoi » nomme deux rôles
+   pour ce domaine, le rôle du groupe les dit tous les deux. Les autres
+   comptes du domaine n'ont pas ce
+   mandat : ils sont membres du groupe, et proposent. Un compte que le
+   superadmin décoche perd ce mandat, et les tableaux officiels qu'il
+   tenait sur ce domaine se disent suspendus (méthode § 6) : le superadmin
+   le sait avant d'enregistrer. Une règle relève du périmètre de celles
+   qui sont déjà en vigueur sur son sujet, et n'y nomme un autre domaine
+   que si son auteur décide des deux et remplace toutes les règles du
+   sujet : un groupe ne défait pas seul la règle d'un autre.
    Tant qu'un périmètre n'a ni responsable ni groupe transversal, ses
-   demandes reviennent à un superadmin, qui lit dans cet onglet ce qui
-   attend sur chaque périmètre. Ces réglages sont les gestes du
+   demandes et ses décisions reviennent à un superadmin, qui lit dans cet
+   onglet ce qui attend sur chaque périmètre. Ces réglages sont les gestes du
    superadmin, dans sa session du cockpit : tu ne les fais pas, tu lui
    dis où les faire et ce que le cadre suggère. `mandats --suggerer`
    imprime, pour chaque domaine, son premier rôle, et ses autres
@@ -182,8 +183,8 @@ qu'une connaissance se transmet.
      circuit autorisé — dans Claude, sans le dépôt, il l'écrit par
      `doctrine_ecrire` sous le compte du salarié, après lui en avoir
      montré le texte exact : un mot, une règle, un piège, proposé à tous,
-     puis accepté par le responsable de son périmètre, au cockpit ou dans
-     son Claude ; une décision, par le responsable du domaine, sous son mandat ;
+     puis accepté par un responsable de son périmètre, au cockpit ou dans
+     son Claude ; une décision, par qui décide du domaine ;
      une section du cadre, de même, acceptée par qui décide de ce qui
      n'a pas de périmètre ; un chiffre qui paraît faux se signale par
      `demander`, et ne change qu'une fois la demande traitée ;
@@ -192,8 +193,8 @@ qu'une connaissance se transmet.
      l'applique et cite sa portée — une fois la règle acceptée : tant
      qu'elle attend, seul le Claude de son auteur la connaît ;
    - puis une contradiction (rien n'est écrasé en silence : la version
-     qui contredit et celle qu'elle vise se lisent « en conflit » jusqu'au
-     « décidé » de l'autorité qui les vise), un changement de période
+     qui contredit et celle qu'elle vise se lisent « en conflit » jusqu'à
+     ce qu'une personne qui en décide tranche), un changement de période
      (l'ancienne règle reste vraie pour la sienne : une version qui
      complète, avec sa validité), un cas de droits (ce que le profil ne
      lit pas, l'agent ne le montre pas — une entrée de doctrine dont le
@@ -222,8 +223,8 @@ qu'une connaissance se transmet.
    vivante — au
    cockpit (« Règles et cap »), ou par
    `.venv/bin/python -m core.doctrine_core lire` et `ecrire` —, suivre
-   une règle proposée jusqu'à sa décision (`demandes`), faire nommer le
-   responsable d'un groupe par un superadmin, faire traiter par son agent
+   une règle proposée jusqu'à sa décision (`demandes`), faire nommer les
+   responsables d'un groupe par un superadmin, faire traiter par son agent
    une demande de l'équipe (`CLAUDE.md`, § 2),
    intégrer un tableau partagé par une équipe (`CLAUDE.md`, § 3), lancer
    la synchro du core, lire la santé et le rapport de conformité.

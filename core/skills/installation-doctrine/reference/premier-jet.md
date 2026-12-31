@@ -31,7 +31,7 @@ ouvrirait chaque semaine, simple et efficace :
 
 - **Un chiffre vérifié** : aucune de ses cartes n'est calibrée avant sa
   calibration (`reference/consolider.md`). Son `EXPLICATION` le dit — « pas encore réconcilié » — et
-  la carte dépliée du cockpit le montre ; le MCP le dit
+  le panneau du chiffre, au cockpit, le montre ; le MCP le dit
   de lui-même (`kpi` : « aucune calibration ne la confirme »). La mention
   tombe avec la calibration de la carte, pas avant (loi 7).
 - **Un chiffre d'un connecteur** : les connecteurs t'aident à comprendre

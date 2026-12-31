@@ -31,7 +31,7 @@ retirent le rôle de superadmin (`creer --superadmin`, `superadmin`) ou
 qui changent le profil d'un compte (`profil`), et l'authentification
 de la forge (`gh auth login --web`) ; le superadmin, dans le sien, le
 mandat d'un domaine sans groupe (`core.doctrine_core mandat`), dont tu
-lui imprimes la commande — le responsable d'un groupe, il le nomme au
+lui imprimes la commande — les responsables d'un groupe, il les nomme au
 cockpit. Tout ce qui crée ou modifie quelque chose chez
 l'hébergeur ou dans la base attend son oui, comme toute remontée au core.
 Une session qui conduit l'écran de la personne n'y change rien : ce
@@ -444,11 +444,11 @@ compte en décide ;
 `doctrine_relire`, la relecture d'une règle proposée, par l'agent de qui
 en décide et avant qu'il décide — sa fiche (la demande, ce qu'elle vise,
 les autres règles en vigueur sur son sujet que son profil lit, marquées
-quand l'auteur de la demande ne les lit pas), puis un avis, « passe » ou
-« à revoir », avec ses motifs. C'est la seule écriture du connecteur que
-la personne n'a ni dite ni confirmée : l'avis est celui de son agent,
-rangé sous son compte ; il ne change rien à la demande, ne bloque rien,
-et ses motifs ne se lisent que de ce compte ;
+« à ne pas citer » quand l'un de ceux qui liront la réponse ne les lit
+pas), puis un avis, « passe » ou « à revoir », avec ses motifs. C'est la
+seule écriture du connecteur que la personne n'a ni dite ni confirmée :
+l'avis est celui de son agent, rangé sous son compte ; il ne change rien à
+la demande, ne bloque rien, et ses motifs ne se lisent que de ce compte ;
 `demander`, une demande de la personne à qui peut y répondre — un
 chiffre qui manque ou qui paraît faux, une donnée, un accès. Elle se lit
 au cockpit, dans « Demandes », et ici par `core.demandes_core` ;
@@ -491,7 +491,7 @@ responsable de la BI. Le KPI doit être partagé, suivre la période et donner
 un seul chiffre. Le chiffre connu vient de la personne, jamais de toi, du
 KPI ou de l'entrepôt. Le worker recalcule ensuite le KPI chaque jour, sur
 ces mois-là : les autres ne sont pas vérifiés. Tout changement du KPI
-annule sa validation. Dans la fenêtre du KPI, au cockpit, on valide de
+annule sa validation. Dans le panneau du KPI, au cockpit, on valide de
 même, et on retire la validation.
 
 **Les champs.** `champs_ecrire` nomme et décrit une table et ses
@@ -529,7 +529,7 @@ Le vocabulaire, les règles, les pièges et les décisions, en base dès que
 le premier compte existe (étape 2) : des versions signées, jamais
 effacées. Une règle n'y entre qu'acceptée par qui décide de son
 périmètre — celui des règles déjà en vigueur sur son ancre, sinon celui
-qu'elle nomme : le responsable de ce groupe ; à défaut, ou quand elle
+qu'elle nomme : un responsable de ce groupe ; à défaut, ou quand elle
 touche plusieurs périmètres, celui d'un groupe transversal ; à défaut un
 superadmin. Avant, c'est une demande, personnelle ou proposée. Les
 groupes et leurs responsables viennent
@@ -556,7 +556,7 @@ sources — et, pour un « mesuré », ce que sa requête a rendu et son
 dernier rejeu, pour une entrée hors de ses dates, « échue » ou
 « pas encore en vigueur » ; `--historique` toutes les versions et leur état ; `--profil`,
 ce qu'un profil en lit. `ecrire` signe au nom du compte, et PROPOSE :
-la règle n'entre pas en vigueur, elle attend l'accord de la personne qui décide
+la règle n'entre pas en vigueur, elle attend l'accord d'une personne qui décide
 de son périmètre — sur une ancre libre, `--domaine`, la clé du groupe
 dont elle relève, que `demandes` nomme, et sans lui le groupe de son
 auteur ; sur une ancre qui porte déjà des règles, leur périmètre (un
@@ -578,8 +578,7 @@ tant que `--relation` (`remplace`, `complete`, `contredit`, `retrait`) et
 `--remplace` ne disent pas ce que la version en fait ; jamais rien qui
 demande un mandat — écrire, remplacer ou retirer un « décidé », remplacer
 ou retirer une contradiction là où il est en vigueur —, qui se fait au
-cockpit ou par le MCP (un retrait : par le MCP seul), sous le mandat du
-domaine ; un « mesuré » porte sa
+cockpit ou par le MCP, par qui décide du domaine ; un « mesuré » porte sa
 requête, que la commande exécute sous le profil du compte, cinquante
 lignes au plus : les nombres et les dates qu'elle rend se gardent avec la
 demande — jamais un texte de l'entrepôt —, et elle est relancée quand la
@@ -628,11 +627,10 @@ compris : elle ne se committe pas, et ne se montre qu'à qui lit tout.
 `mandats --suggerer` lit « Qui décide de quoi » — en base, sous le
 `.venv`, dès qu'une base est déclarée : pour une même section, elle fait
 foi ; sinon dans le fichier — et imprime, pour chaque
-domaine, son premier rôle — celui du responsable que le superadmin nomme
-au cockpit —, ses autres rôles, et la commande `mandat` ;
+domaine, son premier rôle, ses autres rôles, et la commande `mandat` ;
 un ⚠ pour un nom de domaine long, coupé (sans commande) ou porté par
 plusieurs lignes. `mandat` n'accorde un mandat que sur un domaine sans
-groupe — il refuse celui d'un groupe, dont le responsable se nomme au
+groupe — il refuse celui d'un groupe, dont les responsables se nomment au
 cockpit —, et le retire partout ; il ne se joue que dans un terminal, au
 nom du superadmin actif que `--par` nomme : lancé par toi, il refuse — tu
 imprimes la commande, le superadmin la joue. Un refus nomme le champ en

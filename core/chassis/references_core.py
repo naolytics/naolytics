@@ -139,9 +139,9 @@ def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     """Crée les deux tables si elles manquent : la première validation, jamais
     une lecture."""
     for ordre in DDL[dialect]:
-        _exec(conn_factory, ordre.format(t=_t("kpi_references", meta_db, dialect)))
+        db_core.creer_table(conn_factory, ordre.format(t=_t("kpi_references", meta_db, dialect)))
     for ordre in DDL_ETAT[dialect]:
-        _exec(conn_factory, ordre.format(t=_t("kpi_references_etat", meta_db, dialect)))
+        db_core.creer_table(conn_factory, ordre.format(t=_t("kpi_references_etat", meta_db, dialect)))
 
 
 def _lire(conn_factory, sql, params=()):

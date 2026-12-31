@@ -514,9 +514,9 @@ que le Claude du salarié voit (son profil) et ce qu'il peut faire : lire ;
 écrire dans la doctrine vivante, sous le compte du salarié, ce qu'il a
 dit ou confirmé — un mot, une règle, un piège, signé par son compte :
 gardé pour lui, il ne sert qu'à son Claude ; proposé à tous, il attend
-la décision du responsable de son périmètre, et n'entre en vigueur
-qu'une fois accepté ; une décision, seulement si son compte a le mandat
-du domaine, et sur un sujet que « Qui décide de quoi » lui donne — ;
+la décision d'un responsable de son périmètre, et n'entre en vigueur
+qu'une fois accepté ; une décision, seulement si son compte décide du
+domaine, et sur un sujet que « Qui décide de quoi » donne à ce domaine — ;
 répondre, sur sa décision, aux demandes qui l'attendent, et aux règles
 proposées dans le périmètre dont son compte est responsable — son Claude
 relit d'abord chaque règle, et lui montre son avis avant qu'il décide : cet
@@ -558,5 +558,5 @@ Cette clé ne part que vers le poste local ou `deploiement.domaine`, qui
 se déclare avant la vérification. Un
 lien suivi par ce compte la révoque : le client en crée alors une autre et
 la repose. Sortie 0, puis l'écran avec le
-client : chaque onglet, la marque sur les graphes, une carte dépliée, la
+client : chaque onglet, la marque sur les graphes, le panneau d'un chiffre, la
 carte « Conformité » du menu de compte.

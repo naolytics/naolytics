@@ -220,7 +220,7 @@ def controler_portes(portes, tabs, outils=()):
     - les OUTILS décrivent l'instrument, pas l'activité — fiabilité des
       données, supervision de la synchronisation, monitoring. Ils vivent
       dans le menu de compte, avec le badge et les droits. Leur nombre n'est
-      pas plafonné : ils ne disputent pas la barre aux chiffres.
+      pas plafonné : ils ne disputent pas le menu aux chiffres.
 
     Un onglet doit appartenir à l'une OU l'autre, jamais aux deux, jamais à
     aucune.

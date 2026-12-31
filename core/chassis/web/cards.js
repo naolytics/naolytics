@@ -18,7 +18,7 @@
    leurs synonymes `fait`, `atteint`, `en_cours`, `retard`, `bloque`,
    `decide`, `a_faire`) ou un nom de jeton (`serie-3`, `bleu`) ; un
    `format` est `eur` | `eur_k` | `pct` (fmtValeur). Toute carte accepte
-   `note` (une ligne sous le rendu) et `vide_txt` (la phrase quand il n'y a
+   `note` (une ligne sous le rendu ; d'une jauge, dans son panneau) et `vide_txt` (la phrase quand il n'y a
    rien à montrer ; pour la chaleur, le texte d'une case vide) ; une charge
    `{error}` se dit comme partout.
 
@@ -683,8 +683,12 @@ function telechargerRapport(mois, rapport) {
    sous-ensemble tenu, et une règle qui ne bouge pas — L'ÉCHAPPEMENT VIENT
    D'ABORD. Un `<` dans un libellé d'incident ou dans une règle métier ne
    devient jamais une balise ; aucun HTML brut ne traverse ; un lien ne
-   devient cliquable que s'il mène en http(s) — `javascript:`, `data:` et
-   les chemins relatifs rendent leur texte seul.
+   devient cliquable que s'il mène en http(s), jamais par `javascript:`,
+   `data:` ou un chemin relatif.
+
+   ET LE TEXTE SE VOIT ENTIER : l'IA le lit tout, la personne qui valide une
+   règle doit le voir aussi. L'adresse d'un lien, le numéro d'un élément de
+   liste ou une cellule de trop s'affichent tels qu'ils sont écrits.
 
    Les niveaux de titre glissent de deux crans (`#` → h3, `##` → h4, `###`
    → h5, `####` → h6) : le rendu vit toujours SOUS le titre de la page ou
@@ -695,27 +699,27 @@ function grasMd(texte) {
 
 const MD_URL_SURE = /^https?:\/\/[^\s<>]+$/i;
 
-/* Une ligne : le code d'abord (rien ne s'interprète dedans), puis les
-   liens, mis de côté le temps du gras — un `**` dans une adresse ne doit
-   pas y poser une balise —, puis le gras et l'italique. Le caractère nul
-   sert de repère aux liens mis de côté : il est retiré de l'entrée. */
+/* Une ligne : le code d'abord, puis les liens, mis de côté le temps du
+   gras et de l'italique. Rien ne s'interprète dans un code, un `**` dans
+   une adresse n'y pose pas une balise, et un gras peut contenir les deux.
+   Une étoile collée à un code (`a`*`b`), ou seule entre parenthèses
+   (count(*)), reste une étoile. Le caractère nul sert de repère : il est
+   retiré de l'entrée. */
 function mdEnLigne(texte) {
-  const echappe = escHtml(String(texte == null ? '' : texte).replace(/\u0000/g, ''));
-  return echappe.split(/(`[^`]+`)/).map((m) => {
-    if (m.length > 1 && m[0] === '`' && m[m.length - 1] === '`') {
-      return `<code>${m.slice(1, -1)}</code>`;
-    }
-    const liens = [];
-    // Une adresse peut porter UN niveau de parenthèses (« …/Doctrine_(méthode) »).
-    const t = m.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (_tout, libelle, url) => {
-      if (!MD_URL_SURE.test(url)) return libelle;
-      liens.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${libelle}</a>`);
-      return `\u0000${liens.length - 1}\u0000`;
-    });
-    return t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/(^|[^\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])/g, '$1<i>$2</i>')
-      .replace(/\u0000(\d+)\u0000/g, (_x, i) => liens[Number(i)] || '');
-  }).join('');
+  const decote = [];
+  const garder = (html) => `\u0000${decote.push(html) - 1}\u0000`;
+  const remettre = (t) => t.replace(/\u0000(\d+)\u0000/g, (_x, i) => decote[Number(i)] || '');
+  return remettre(escHtml(String(texte == null ? '' : texte).replace(/\u0000/g, ''))
+    .replace(/`([^`]+)`/g, (_tout, code) => garder(`<code>${code}</code>`))
+    // Une adresse peut porter UN niveau de parenthèses (« …/Doctrine_(méthode) »), jamais un code.
+    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (tout, libelle, url) => {
+      if (url.includes('\u0000')) return tout;
+      const lien = MD_URL_SURE.test(url)
+        ? garder(`<a href="${url}" target="_blank" rel="noopener noreferrer">${remettre(libelle)}</a>`) : libelle;
+      return libelle === url ? lien : `${lien} (${garder(url)})`;
+    })
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^\w*\u0000])\*([^\s*)](?:[^*]*[^\s*(])?)\*(?![\w*])/g, '$1<i>$2</i>'));
 }
 
 /* Les cellules d'une ligne de tableau. Un `\|` reste un caractère ; sans
@@ -732,8 +736,12 @@ const MD_SEPARATEUR = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
 // une longue suite d’espaces.
 const MD_TITRE = /^(#{1,6})\s(.*)$/;
 const MD_FIN_DE_TITRE = /(^|\s)#+$/;
-const MD_ELEMENT = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+// Trois chiffres au plus : « 2014. 20 % » est une année, pas le numéro d’un élément.
+const MD_ELEMENT = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
 const MD_FILET = /^([-*_])(?:\s*\1){2,}$/;
+// Un bloc de code s'ouvre avec le nom de son langage, ou rien ; il se ferme sans rien derrière.
+const MD_LANGAGE = /^`{3,}\s*(?:sql|mysql|python|py|json|js|ts|bash|sh|shell|text|txt|yaml|yml|html|css|csv|xml|md|markdown|diff)?$/i;
+const MD_CLOTURE = /^`{3,}$/;
 // Les citations imbriquées se rendent jusqu'à cette profondeur ; au-delà, le
 // texte reste, à plat : des milliers de « > » ne font pas tomber la page de
 // qui affiche l'entrée.
@@ -746,6 +754,12 @@ function rendreMarkdown(md) {
   return mdBlocs(md, 0);
 }
 
+// Le texte d'une règle. Une ligne qui s'ouvre par une étiquette (« Raison : … ») fait son paragraphe : en Markdown,
+// elle se collerait à la précédente.
+function htmlTexteRegle(texte) {
+  return texte.trim() ? `<div class="md">${rendreMarkdown(texte.replace(/\n(?=\p{Lu}[^\n:.]{0,40} : )/gu, '\n\n'))}</div>` : '';
+}
+
 // Le rendu, à une profondeur de citation donnée : `rendreMarkdown` n'a qu'un
 // argument — un `.map(rendreMarkdown)` ne lui passe pas un index pour profondeur.
 function mdBlocs(md, niveau) {
@@ -753,7 +767,7 @@ function mdBlocs(md, niveau) {
   const lignes = String(md == null ? '' : md).split(/\r\n?|[\n\u2028\u2029]/);
   const html = [];
   let para = [];
-  const listes = [];          // la pile des listes ouvertes : {type, indent}
+  const listes = [];          // la pile des listes ouvertes : {type, indent, n}, n le dernier numéro
   let apresBlanc = false;     // une ligne vide DANS une liste : la suite dira si elle continue
   const fermerPara = () => {
     if (para.length) html.push(`<p>${mdEnLigne(para.join(' '))}</p>`);
@@ -774,9 +788,9 @@ function mdBlocs(md, niveau) {
     // Le code en bloc : rien ne s'interprète jusqu'à la clôture (ou la fin).
     if (l.startsWith('```')) {
       fermerPara(); fermerListes();
-      const code = [];
+      const code = MD_LANGAGE.test(l) ? [] : [l.replace(/^`+\s*/, '')];
       i += 1;
-      while (i < lignes.length && !lignes[i].trim().startsWith('```')) { code.push(lignes[i]); i += 1; }
+      while (i < lignes.length && !MD_CLOTURE.test(lignes[i].trim())) { code.push(lignes[i]); i += 1; }
       html.push(`<pre><code>${escHtml(code.join('\n'))}</code></pre>`);
       i += 1;
       continue;
@@ -810,12 +824,14 @@ function mdBlocs(md, niveau) {
         html.push(`</li></${listes.pop().type}>`);
       }
       const courant = listes[listes.length - 1];
+      const n = type === 'ol' ? parseInt(element[2], 10) : 0;
       if (courant && courant.indent === indent) {
-        html.push(`</li><li>${mdEnLigne(element[3])}`);
+        // Un numéro qui ne suit pas le précédent se garde : l'écran ne renumérote pas.
+        html.push(`</li><li${type === 'ol' && n !== courant.n + 1 ? ` value="${n}"` : ''}>${mdEnLigne(element[3])}`);
+        courant.n = n;
       } else {
-        const n = parseInt(element[2], 10);
-        listes.push({ type, indent });
-        html.push(`<${type}${type === 'ol' && n > 1 ? ` start="${n}"` : ''}><li>${mdEnLigne(element[3])}`);
+        listes.push({ type, indent, n });
+        html.push(`<${type}${type === 'ol' && n !== 1 ? ` start="${n}"` : ''}><li>${mdEnLigne(element[3])}`);
       }
       apresBlanc = false;
       i += 1;
@@ -870,7 +886,8 @@ function mdBlocs(md, niveau) {
       }
       const ligne = (cells, balise) => {
         const manque = tete.length - cells.length;      // une ligne trop courte finit par un vide
-        return `<tr>${cells.slice(0, tete.length).map((c) => `<${balise}>${mdEnLigne(c)}</${balise}>`).join('')}${
+        if (manque < 0) cells.push(cells.splice(tete.length - 1).join(' | '));      // trop longue : tout dans la dernière
+        return `<tr>${cells.map((c) => `<${balise}>${mdEnLigne(c)}</${balise}>`).join('')}${
           manque > 0 ? `<td colspan="${manque}"></td>` : ''}</tr>`;
       };
       html.push(`<div class="md-table"><table><thead>${ligne(tete, 'th')}</thead>`
@@ -1126,7 +1143,7 @@ function dateVue(v) { const d = instantVue(v); return d ? `${d.j}/${d.mo}/${d.a}
 /* ── La marque — lue dans la coquille de l'instance ─────────────────────
    Aucune donnée structurée du core ne porte le nom de l'entreprise (rien
    de ce qui descend ne le porte, et c'est voulu) : c'est la coquille de
-   l'instance qui le dit, dans sa marque — déménagée dans la barre par le
+   l'instance qui le dit, dans sa marque — déménagée dans le menu par le
    châssis. */
 function marqueCockpit() {
   for (const sel of ['.cockpit-marque h1', 'header .brand h1', 'header h1', '.cockpit-marque']) {
@@ -1245,7 +1262,7 @@ function lireEntree(e) {
   const liste = (v) => (typeof v === 'string' ? v.split(/[\s,;]+/) : vueTableau(v));
   return {
     id: vueEntier(E.id),
-    // Ce qui range une section du cadre (`trierCadre`) ; absent des autres genres.
+    // Son rang (`trierCadre`) : la première version de son ancre.
     depuis: vueEntier(E.depuis),
     ancre: motVue(E.ancre),
     genre: motVue(E.genre),
@@ -1274,6 +1291,11 @@ function lireEntree(e) {
     cree_le: motVue(E.cree_le),
     porte: motVue(E.porte),
     conflit: E.conflit === true,
+    // Le domaine dont relève son sujet, et si ce compte en décide — null quand le serveur ne le dit pas.
+    perimetre: motVue(E.perimetre),
+    decide: typeof E.decide === 'boolean' ? E.decide : null,
+    // Les chiffres dont elle parle, par leur clé : ceux que le lecteur voit, le plus proche d'abord (`liens_core`).
+    chiffres: vueTableau(E.chiffres).map(motVue).filter(Boolean),
     // L'état d'une version d'historique, quand le serveur le dit (il voit
     // aussi les versions hors du profil) ; sinon la page le déduit.
     etat: ETATS_VERSION_VUE.includes(etat) ? etat : '',
@@ -1319,7 +1341,8 @@ function lireVivante(v) {
   const compte = (x) => Math.max(0, vueEntier(x) || 0);
   return {
     servie,
-    entrees: vueTableau(W.entrees).filter((e) => e && typeof e === 'object' && !Array.isArray(e)).map(lireEntree),
+    // Sans numéro, une règle ne s'ouvre ni ne se change : elle ne se montre pas.
+    entrees: vueTableau(W.entrees).map(lireEntree).filter((e) => e.id !== null),
     // Faux seulement quand le serveur le dit : la base méta n'a pas répondu.
     lisible: W.lisible !== false,
     masquees: compte(W.masquees),
@@ -1336,20 +1359,18 @@ function lireVivante(v) {
 }
 
 /* ═══ « RÈGLES ET CAP » ═════════════════════════════════════════════════
-   La doctrine de l'instance, écrite pour être lue. Elle vit en base : la
-   doctrine vivante se lit ici par genre — le cadre d'abord — et s'écrit
-   sous un compte, en versions qui ne s'effacent pas ; ses fenêtres (écrire,
-   modifier une section du cadre, l'historique d'une ancre) vivent dans
-   core.js. Ce que `docs/00-instance.md` porte ENCORE se montre avant elle,
-   tel qu'il est écrit, avec son état et ses natures : chacun peut PROPOSER
-   une modification d'une de ces sections — reçue, datée, traitée par un
-   agent ; le cockpit ne réécrit jamais le fichier. Puis les décisions que
-   le journal porte encore, et la méthode, déjà vraie. */
+   Ce que l'IA de l'entreprise sait d'elle. Les règles vivent en base : elles
+   se lisent et se travaillent dans LE CERVEAU, une image où chacune est un
+   point (plus bas, « LE CERVEAU »). Puis celles que le lecteur garde pour
+   lui ; ce que les fichiers portent ENCORE — les sections de
+   `docs/00-instance.md`, tel qu'elles sont écrites, avec leur état, et les
+   décisions du journal ; et la méthode, commune à toutes les entreprises,
+   repliée. */
 const NATURES_VUE = {
   mesure: ['Mesuré', 'Constaté dans les données, à une date'],
   declare: ['Déclaré', 'Dit par une personne ou un document, sans mesure'],
   hypothese: ['Hypothèse', 'Supposé : à confirmer ou à mesurer'],
-  decide: ['Décidé', 'Tranché par le responsable du domaine, et daté'],
+  decide: ['Décidé', 'Tranché par qui décide du domaine, et daté'],
 };
 
 function sansAccentVue(s) {
@@ -1388,19 +1409,15 @@ function rendreSectionMd(corps) {
   return rendreMarkdown(corps).replace(/\[ADAPTER\]/g, '<span class="md-adapter">À remplir</span>');
 }
 
-/* ── La doctrine vivante : les entrées en base, par genre ───────────────
-   Chaque entrée dit sa nature, son auteur (« signature non vérifiée » quand elle
-   est entrée par la CLI ou l'import), sa date, ce qu'elle peut lire (ses
-   sources, ou « lisible par tous »), sa validité, et pour un décidé son
-   domaine et son autorité. Dans un genre, la précédence ordonne : décidé,
-   mesuré, déclaré, hypothèse, puis la plus récente. Une entrée en conflit
-   le dit — tel que le serveur le sert, jugé sur ce que le lecteur lit ;
-   son historique montre les versions qui s'opposent. Tout ce qui vient de
-   la base s'échappe ; le texte passe par le Markdown sûr. Ce que le profil
-   ne lit pas se COMPTE, il ne se nomme pas. */
+/* ── Une entrée en base ─────────────────────────────────────────────────
+   Tout ce qui vient de la base s'échappe ; le texte passe par le Markdown
+   sûr. Face aux versions d'une même ancre, la précédence ordonne : décidé,
+   mesuré, déclaré, hypothèse, puis la plus récente, au jour où elle
+   s'applique, à défaut à celui où elle est écrite (`doctrine_core._trier`). */
 function trierEntrees(entrees) {
+  const jour = (e) => e.valide_du || e.cree_le;
   return entrees.map((e, i) => [e, i]).sort(([a, i], [b, j]) => rangNatureVue(a.nature) - rangNatureVue(b.nature)
-    || b.cree_le.localeCompare(a.cree_le) || (b.id || 0) - (a.id || 0) || i - j).map(([e]) => e);
+    || jour(b).localeCompare(jour(a)) || (b.id || 0) - (a.id || 0) || i - j).map(([e]) => e);
 }
 
 /* Le cadre se lit dans son ordre : celui où chaque section est entrée en
@@ -1408,7 +1425,8 @@ function trierEntrees(entrees) {
    garde sa place : ce qui la range est `depuis`, le numéro de la première
    version de son ancre, que le serveur pose (`doctrine_core.ordre_du_cadre`,
    le même ordre) ; sans lui, le numéro de l'entrée. Aucune précédence entre
-   elles : chacune dit autre chose. */
+   elles : chacune dit autre chose. L'image du cerveau range de même chaque
+   zone : une règle corrigée n'y bouge pas. */
 function trierCadre(entrees) {
   const rang = (e) => e.depuis || e.id || 0;
   return entrees.map((e, i) => [e, i]).sort(([a, i], [b, j]) => rang(a) - rang(b)
@@ -1535,7 +1553,8 @@ const REJEU_ARRETE = 'cause possible : les calculs de nuit, la licence, ou la co
 const REJEU_ECART_A_CONFIRMER = 'elle a donné un autre résultat cette fois ; le prochain essai dira s’il a '
   + 'vraiment changé';
 const REJEU_A_REVOIR = ['a_change', 'en_erreur', 'perime'];
-const MESURE_A_REVOIR = 'Rien ne prouve plus le chiffre de cette règle : son auteur doit la remplacer ou la retirer.';
+const MESURE_A_REVOIR = 'Rien ne prouve plus le chiffre de cette règle : son auteur, ou une personne qui en décide, '
+  + 'doit la remplacer ou la retirer.';
 const MESURE_SANS_REJEU = 'Ne remplacez pas la règle : demandez à la personne qui maintient l’installation de '
   + 'remettre sa vérification en marche.';
 
@@ -1574,71 +1593,1127 @@ function htmlMesure(e) {
     ? `<div class="md"><pre><code>${escHtml(M.requete)}</code></pre></div>` : ''}</details>`;
 }
 
-function htmlEntree(e, maintenant, modifiable) {
-  const historique = e.ancre
-    ? `<button type="button" class="dv-lien" data-historique="${escHtml(e.ancre)}" aria-label="Historique de ${
-      escHtml(e.ancre)}">Historique</button>` : '';
-  // Une section du cadre se corrige en entier : la fenêtre s'ouvre sur son texte.
-  const modifier = modifiable && e.id !== null
-    ? `<button type="button" class="dv-lien" data-modifier="${escHtml(e.id)}" aria-label="Modifier ${
-      escHtml(e.titre || e.ancre)}">Modifier</button>` : '';
-  return `<li class="dv-entree${e.conflit ? ' en-conflit' : ''}">
-      <div class="dv-entree-tete">${natureVue(e.nature)}<b class="dv-entree-titre">${escHtml(e.titre || 'Sans titre')}</b>${e.conflit
-    ? badgeVue('confirmer', 'En conflit') : ''}${mesureARevoir(e) ? badgeVue('confirmer', 'Mesure à revoir') : ''}</div>
-      ${e.texte.trim() ? `<div class="md">${rendreMarkdown(e.texte)}</div>` : ''}${htmlMesure(e)}
-      <p class="dv-entree-pied">${piedEntree(e, maintenant, true).map((m) => `<span>${m}</span>`).join('')}${historique}${modifier}</p>
-    </li>`;
+/* ═══ LE CERVEAU — la base de règles, en une image ══════════════════════
+   Un point par règle en vigueur que le lecteur lit, rangé par genre dans une
+   zone. Un point creux attend d'être relu (`aRelire`) ; relu, il est plein :
+   le cerveau s'allume à mesure qu'on y travaille. Un trait relie une règle aux
+   mots de l'entreprise qu'elle emploie.
+
+   À côté, un panneau : ce qui reste à faire, la liste d'une zone ou d'une
+   recherche, ou une règle — elle se confirme, se corrige et se retire sur
+   place. Qui en décide (`decide`) la change tout de suite ; les autres
+   proposent. Le serveur juge tout (`POST /api/doctrine/versions`), et ses
+   refus s'affichent tels quels. Ce que le profil ne lit pas se COMPTE, il ne
+   se nomme pas.
+
+   Le dessin double le panneau : ce qu'il montre s'atteint aussi au clavier.
+   Il ne dépend que des règles, sans hasard : les mêmes règles donnent la
+   même image, et une règle corrigée garde sa place. */
+
+// Une zone : où elle naît dans l'image, le mot d'une de ses règles, son bouton « Ajouter », ce qu'on y range.
+const CV_ZONES = {
+  cadre: { x: 215, y: 300, un: 'Cadre', ajouter: 'Ajouter une section',
+    dit: 'Le métier, le cap, les sources, qui décide de quoi. Tout le monde le lit.' },
+  vocabulaire: { x: 395, y: 470, un: 'Mot', ajouter: 'Ajouter un mot', dit: 'Les mots de l’entreprise, et ce qu’ils veulent dire ici.' },
+  regle: { x: 745, y: 585, un: 'Règle', ajouter: 'Ajouter une règle', dit: 'Ce qu’on compte, ce qu’on exclut, comment on calcule.' },
+  piege: { x: 745, y: 300, un: 'Piège', ajouter: 'Ajouter un piège', dit: 'Les erreurs à ne plus refaire avec vos données.' },
+  decision: { x: 470, y: 170, un: 'Décision', ajouter: 'Ajouter une décision', dit: 'Ce que l’entreprise a tranché, et pourquoi.' },
+};
+// Un genre que la page ne connaît pas se range au milieu.
+const CV_AILLEURS = { x: 600, y: 350, un: 'Règle', ajouter: 'Ajouter', dit: '' };
+
+function cvZone(genre) { return Object.hasOwn(CV_ZONES, genre) ? CV_ZONES[genre] : CV_AILLEURS; }
+// Sa couleur : le rang du genre dans l'ordre de lecture, 1 à 5 ; 6 pour les autres.
+function cvTeinte(genre) { const i = GENRES_VUE.findIndex(([c]) => c === genre); return i < 0 ? 6 : i + 1; }
+
+// Le cerveau, vu de côté, le front à gauche ; son tronc ; le point d'où part la spirale.
+const CV_L = 1000;
+const CV_H = 760;
+const CV_CENTRE = [510, 350];
+const CV_CONTOUR = [[92, 408], [62, 340], [74, 262], [120, 188], [190, 128], [280, 84], [378, 56], [480, 44], [584, 48],
+  [684, 72], [772, 114], [846, 174], [902, 250], [934, 336], [936, 420], [906, 486], [868, 520], [884, 566], [864, 618],
+  [806, 656], [728, 664], [656, 640], [612, 600], [560, 604], [500, 626], [424, 636], [344, 620], [276, 584], [226, 534],
+  [204, 486], [150, 462], [112, 440]];
+const CV_TRONC = [[668, 600], [664, 690], [646, 744], [596, 744], [580, 690], [548, 590]];
+
+// Une courbe lisse et fermée qui passe par chaque point.
+function cvCourbe(points) {
+  const p = (i) => points[(i + points.length) % points.length];
+  return `${points.reduce((d, b, i) => {
+    const [a, c, e] = [p(i - 1), p(i + 1), p(i + 2)];
+    const vers = (k) => [b[k] + (c[k] - a[k]) / 6, c[k] - (e[k] - b[k]) / 6];
+    const [[x1, x2], [y1, y2]] = [vers(0), vers(1)];
+    return `${d}C${x1.toFixed(1)} ${y1.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)} ${c.join(' ')}`;
+  }, `M${points[0].join(' ')}`)}Z`;
 }
 
-function htmlVivante(W, maintenant) {
-  if (!W.servie) return '';
-  // Un bouton qu'aucune base ne peut recevoir mènerait à un 503 après la
-  // rédaction : base muette, pas de bouton.
-  const peutEcrire = W.ecrire && W.lisible;
-  const tete = `<header class="dv-tete"><h2>La doctrine vivante</h2>
-      <div class="dv-etats">${W.lisible && W.conflits
-    ? badgeVue('confirmer', plurielVue(W.conflits, 'ancre en conflit', 'ancres en conflit')) : ''}</div></header>
-    <p class="vue-doux">Ce que l’entreprise apprend en travaillant. Chaque entrée est signée, datée, et dit si elle est
-      décidée, mesurée, déclarée ou supposée. Seules les personnes qui ont accès à ses sources la voient. L’historique
-      garde toutes les versions. Le cadre (le métier, le cap, les sources, qui décide de quoi) vient en premier et
-      l’emporte sur le reste. Si deux autres entrées se contredisent, l’ordre est : décidé, mesuré, déclaré, hypothèse.</p>`;
-  let corps;
-  if (!W.lisible) {
-    corps = '<p class="vue-alerte">La doctrine vivante n’a pas pu être lue : la base du cockpit ne répond pas. '
-      + 'Elle n’est pas forcément vide.</p>';
-  } else if (!W.entrees.length && !peutEcrire) {
-    corps = '<p class="vue-vide">Aucune entrée pour l’instant.</p>';
-  } else {
-    const groupes = W.genres.map((g) => ({ cle: g.cle, libelle: g.libelle, entrees: [], connu: true }));
-    for (const e of W.entrees) {
-      let g = groupes.find((x) => x.cle === e.genre);
-      if (!g) {
-        // Un genre que le serveur n'annonce pas : l'entrée se montre quand même, sous son mot.
-        const defaut = GENRES_VUE.find(([c]) => c === e.genre);
-        g = { cle: e.genre, libelle: defaut ? defaut[1] : (e.genre || 'Sans genre'), entrees: [], connu: false };
-        groupes.push(g);
-      }
-      g.entrees.push(e);
-    }
-    corps = groupes.filter((g) => g.entrees.length || (peutEcrire && g.connu)).map((g) => {
-      const liste = g.cle === 'cadre' ? trierCadre(g.entrees) : trierEntrees(g.entrees);
-      return `<div class="dv-genre">
-        <div class="dv-genre-tete"><h3>${escHtml(g.libelle)}</h3>${liste.length
-    ? `<span class="vue-doux">${plurielVue(liste.length, 'entrée', 'entrées')}</span>` : ''}${peutEcrire && g.connu
-    ? `<button type="button" class="vue-btn second petit" data-ecrire="${escHtml(g.cle)}" aria-label="Écrire : ${escHtml(g.libelle)}">Écrire</button>` : ''}</div>
-        ${liste.length ? `<ul class="dv-entrees">${liste.map((e) => htmlEntree(e, maintenant,
-    peutEcrire && g.cle === 'cadre')).join('')}</ul>`
-    : '<p class="vue-vide">Rien d’écrit pour l’instant.</p>'}
-      </div>`;
-    }).join('');
+// Un point est-il dans le contour, à `marge` au moins du bord ?
+function cvDedans(x, y, marge) {
+  let dedans = false;
+  for (let i = 0, j = CV_CONTOUR.length - 1; i < CV_CONTOUR.length; j = i, i += 1) {
+    const [ax, ay] = CV_CONTOUR[j];
+    const [bx, by] = CV_CONTOUR[i];
+    if ((by > y) !== (ay > y) && x < ((ax - bx) * (y - by)) / (ay - by) + bx) dedans = !dedans;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+    if (Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) < marge) return false;
   }
-  const pied = W.lisible ? [
-    W.masquees ? `${plurielVue(W.masquees, 'entrée réservée', 'entrées réservées')} à d’autres profils.` : '',
-    W.tronque ? `Seules les ${W.entrees.length} entrées les plus importantes s’affichent ici. Demandez les `
-      + 'autres à votre IA.' : '',
-    W.ecrire ? '' : 'Pour écrire dans la doctrine vivante, connectez-vous à votre compte, ici ou depuis votre IA.',
-  ].filter(Boolean).map((t) => `<p class="vue-doux">${escHtml(t)}</p>`).join('') : '';
-  return `<section class="dv-section dv-vivante" id="dv-vivante">${tete}${corps}${pied}</section>`;
+  return dedans;
+}
+
+/* Les places : une spirale de tournesol dans le contour, régulière sans être une grille. Leur nombre va par
+   paliers : une règle de plus ne déplace pas les autres. */
+const CV_PALIERS = [90, 130, 180, 250, 340, 460, 620, 840, 1140];
+const cvPlacesGardees = new Map();
+
+function cvPlaces(n) {
+  const combien = CV_PALIERS.find((p) => p >= n * 1.12) || Math.ceil(n * 1.12);
+  if (cvPlacesGardees.has(combien)) return cvPlacesGardees.get(combien);
+  const angle = Math.PI * (3 - Math.sqrt(5));
+  const poser = (pas) => {
+    const places = [];
+    for (let k = 0; pas * Math.sqrt(k + 0.5) < 640; k += 1) {
+      const r = pas * Math.sqrt(k + 0.5);
+      const [x, y] = [CV_CENTRE[0] + r * Math.cos(k * angle), CV_CENTRE[1] + r * Math.sin(k * angle)];
+      if (cvDedans(x, y, Math.max(9, pas * 0.42))) places.push([x, y]);
+    }
+    return places;
+  };
+  // Le plus grand écart qui laisse assez de places.
+  let [bas, haut] = [4, 120];
+  for (let i = 0; i < 24; i += 1) {
+    const pas = (bas + haut) / 2;
+    if (poser(pas).length >= combien) bas = pas; else haut = pas;
+  }
+  const out = { r: Math.min(11, bas * 0.62), places: poser(bas).slice(0, combien) };
+  cvPlacesGardees.set(combien, out);
+  return out;
+}
+
+/* Le dessin, pur : à chaque règle sa place. Chaque zone grandit autour de son germe jusqu'à son nombre de
+   règles, puis le germe va à son centre ; dans la zone, la plus ancienne est au milieu.
+   → { r, points: [{ e, x, y }], vides: [[x, y]] } */
+function cvDessin(entrees) {
+  const { r, places } = cvPlaces(entrees.length);
+  const zones = [...new Set(entrees.map((e) => e.genre))].sort((a, b) => cvTeinte(a) - cvTeinte(b) || a.localeCompare(b))
+    .map((genre) => ({ germe: [cvZone(genre).x, cvZone(genre).y], regles: trierCadre(entrees.filter((e) => e.genre === genre)) }));
+  const loin = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
+  let aQui = places.map(() => -1);
+  for (let tour = 0; tour < 20; tour += 1) {
+    const paires = zones.flatMap((z, i) => places.map((p, k) => [loin(p, z.germe) / z.regles.length, i, k]));
+    paires.sort((a, b) => a[0] - b[0]);
+    aQui = places.map(() => -1);
+    const reste = zones.map((z) => z.regles.length);
+    for (const [, i, k] of paires) if (reste[i] > 0 && aQui[k] < 0) { aQui[k] = i; reste[i] -= 1; }
+    zones.forEach((z, i) => {
+      const siennes = places.filter((_p, k) => aQui[k] === i);
+      z.germe = [0, 1].map((c) => siennes.reduce((s, p) => s + p[c], 0) / siennes.length);
+    });
+  }
+  const points = zones.flatMap((z, i) => {
+    const siennes = places.filter((_p, k) => aQui[k] === i).sort((p, q) => loin(p, z.germe) - loin(q, z.germe));
+    return z.regles.map((e, k) => ({ e, x: siennes[k][0], y: siennes[k][1] }));
+  });
+  return { r, points, vides: places.filter((_p, k) => aQui[k] < 0) };
+}
+
+/* ── Ce que la page sait d'une règle ────────────────────────────────────── */
+
+/* À relire : personne ne l'a confirmée. Elle vient d'un import, ou c'est une hypothèse ; ce que le dépôt propose, lui,
+   a été accepté dans « Demandes ». « C'est juste » en écrit la même version, signée de qui la confirme. */
+function aRelire(e) { return e.porte === 'import' || sansAccentVue(e.nature) === 'hypothese'; }
+
+/* Le titre d'une règle, en une ligne sans marques Markdown. Une ligne du journal importée met le sien en gras, puis
+   le raconte : « **Le CA se lit net** — il se lisait brut ». Le gras suffit quand le texte redit le titre entier, signe
+   pour signe ; sinon, le titre se montre entier. */
+function cvTitre(e) {
+  const nu = (t) => vueTexte(t).replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+  const [titre, texte] = [nu(e.titre), nu(e.texte)];
+  const gras = /^\*\*([^*]+)\*\*/.exec(vueTexte(e.titre));
+  // Un titre trop long finit par « … », souvent au milieu d'un mot : le texte le continue. Sinon, « 4 » n'est pas « 45 ».
+  const entier = titre.replace(/ ?…$/, '');
+  const i = texte.indexOf(entier);
+  const redit = i >= 0 && (entier !== titre || !/^[.,]?[\p{L}\p{N}]/u.test(texte.slice(i + entier.length)));
+  return (gras && redit ? nu(gras[1]) : titre) || 'Sans titre';
+}
+
+// Un texte réduit à ses mots, entre deux blancs : « L’OR, HT » → « l or ht ».
+function cvMots(t) { return ` ${sansAccentVue(t).replace(/[^\p{L}\p{N}%€]+/gu, ' ').trim()} `; }
+
+const cvMotsGardes = new WeakMap();
+function cvMotsDe(e) {
+  if (!cvMotsGardes.has(e)) cvMotsGardes.set(e, cvMots(`${e.titre} ${e.texte} ${e.ancre} ${e.id}`));
+  return cvMotsGardes.get(e);
+}
+
+/* Les liens : [règle, mot] pour chaque mot du vocabulaire qu'une règle emploie, d'après le titre du mot
+   (« Devis accepté, refusé »), et deux règles d'une même ancre. Un sigle court (« OR », « CA ») se
+   cherche en capitales : autrement, il se confondrait avec un mot courant. */
+function cvLiens(entrees) {
+  const mots = entrees.filter((e) => e.genre === 'vocabulaire').map((e) => [e, e.titre.replace(/\([^)]*\)/g, ' ')
+    .split(/[,;/:]| ou | et /).map((m) => m.trim()).filter((m) => m.length > 1 && /\p{L}/u.test(m)).map((m) => {
+      if (m.length < 5 && m === m.toUpperCase()) {
+        const sigle = new RegExp(`(^|[^\\p{L}\\p{N}])${m.replace(/[^\p{L}\p{N}]/gu, '.')}($|[^\\p{L}\\p{N}])`, 'u');
+        return (x) => sigle.test(`${x.titre}\n${x.texte}`);
+      }
+      const mot = cvMots(m).trimEnd();
+      return (x) => [' ', 's ', 'x '].some((fin) => cvMotsDe(x).includes(mot + fin));
+    })]);
+  const liens = [];
+  const ancres = new Map();
+  for (const e of entrees) {
+    for (const [mot, formes] of mots) if (mot !== e && formes.some((dit) => dit(e))) liens.push([e, mot]);
+    if (ancres.has(e.ancre)) liens.push([ancres.get(e.ancre), e]); else ancres.set(e.ancre, e);
+  }
+  return liens;
+}
+
+/* ── L'état de la page : ce qu'on regarde, ce qu'on a commencé ───────────
+   `id` : la règle ouverte. `zone`, `quoi` (une des tâches), `q`, `domaine` :
+   ce qui filtre. `mode` : lire, modifier, retirer, ajouter. `brouillons` : les
+   textes commencés, qui survivent au clic sur un autre point — un par règle
+   (son numéro), un par section à écrire (son titre), et '' pour une règle
+   neuve, ou pour le texte d'une règle retirée entre-temps ; `ajout` : lequel
+   de ces deux derniers on écrit. `aEcrire` : les sections que le fichier garde
+   encore vides. */
+function cvNeuf() {
+  return { W: null, aEcrire: [], id: null, zone: '', quoi: '', q: '', domaine: '', mode: 'lire', ajout: '',
+    dit: '', erreur: '', envoi: false, neuve: null, brouillons: new Map(), dessin: null, liens: [], trace: 0 };
+}
+let CV = cvNeuf();
+const CV_SANS_DOMAINE = '-';
+const CV_TACHES = {
+  relire: { titre: 'À relire', mots: ['règle à relire', 'règles à relire'], garde: (e) => e.decide === true && aRelire(e) },
+  conflit: { titre: 'Règles qui se contredisent', mots: ['règle en contredit une autre', 'règles se contredisent'], garde: (e) => e.conflit },
+  mesure: { titre: 'Chiffres à revérifier', mots: ['chiffre à revérifier', 'chiffres à revérifier'], garde: (e) => mesureARevoir(e) },
+};
+
+function cvRegle() { return CV.id === null ? null : CV.W.entrees.find((e) => e.id === CV.id) || null; }
+
+// Le texte commencé sur une règle s'ouvre avec elle. Si elle a changé depuis, il attend sous « Modifier ».
+function cvBrouillon(e) {
+  const b = CV.brouillons.get(e.id);
+  return b && b.id === e.id ? b : null;
+}
+
+// Ce que la règle n° `id` est devenue dans `W` : elle-même, la version qui a pris sa place, ou null.
+function cvSuite(id, W) {
+  const avant = CV.W ? CV.W.entrees : [];
+  const elle = avant.find((e) => e.id === id);
+  const la = W.entrees.find((e) => e.id === id);
+  if (la || !elle) return la || null;
+  const absentes = (de, dans) => de.filter((e) => e.ancre === elle.ancre && !dans.some((x) => x.id === e.id));
+  const neuves = absentes(W.entrees, avant);
+  // Changée plusieurs fois depuis, sa version d'aujourd'hui vise un numéro que la page n'a pas vu. Si une autre règle
+  // de l'ancre a changé aussi, on ne sait plus laquelle elle remplace : aucune.
+  const seule = neuves.length === 1 && neuves[0].remplace.length > 0 && absentes(avant, W.entrees).length === 1;
+  return neuves.find((e) => e.remplace.includes(id)) || (seule ? neuves[0] : null);
+}
+
+function cvFiltre() { return !!(CV.zone || CV.quoi || CV.q.trim() || CV.domaine); }
+
+// Zone par zone ; le cadre dans son ordre, les mots de A à Z, le reste du plus récent au plus ancien.
+function cvRanger(entrees) {
+  return [...new Set(entrees.map((e) => e.genre))].sort((a, b) => cvTeinte(a) - cvTeinte(b)).flatMap((genre) => {
+    const siennes = trierCadre(entrees.filter((e) => e.genre === genre));
+    if (genre === 'vocabulaire') return siennes.sort((a, b) => a.titre.localeCompare(b.titre, 'fr'));
+    return genre === 'cadre' ? siennes : siennes.reverse();
+  });
+}
+
+// Les règles que les filtres gardent, dans l'ordre où elles se lisent ; ce qu'on cherche, d'abord dans les titres.
+function cvChoix() {
+  const garde = Object.hasOwn(CV_TACHES, CV.quoi) ? CV_TACHES[CV.quoi].garde : () => true;
+  const cherche = cvMots(CV.q).trimEnd();
+  const lues = CV.W.entrees.filter((e) => (!CV.zone || e.genre === CV.zone) && garde(e)
+    && (!CV.domaine || (e.perimetre || CV_SANS_DOMAINE) === CV.domaine) && cvMotsDe(e).includes(cherche));
+  const titre = (e) => cvMots(e.titre).includes(cherche);
+  return [...cvRanger(lues.filter(titre)), ...cvRanger(lues.filter((e) => !titre(e)))];
+}
+
+// Le nom d'un domaine : celui de son groupe, sinon sa clé. `W` : les règles lues.
+function cvDomaine(cle, W = CV.W) {
+  const g = W.perimetres.find((p) => p.cle === cle);
+  return g ? g.libelle : cle;
+}
+
+// L'image suit les règles ; leurs liens aussi.
+function cvDessiner() {
+  CV.dessin = cvDessin(CV.W.entrees);
+  CV.liens = cvLiens(CV.W.entrees);
+  CV.trace += 1;
+}
+
+/* La page vient d'être lue. Relue en place (`garde`), elle montre ce qu'on regardait ; sinon elle repart de
+   l'accueil, ou de la règle qu'on vient lire depuis un chiffre (`_regleAttendue`). Un texte commencé suit sa règle,
+   qui a pu changer de numéro ; si elle est retirée, il attend sous « Ajouter une règle », sauf si on y a déjà
+   commencé un autre texte. */
+let _regleAttendue = null;
+function cvReprendre(W, aEcrire, garde) {
+  const suite = (cle) => (typeof cle === 'number' ? cvSuite(cle, W) : null);
+  const brouillons = new Map(CV.brouillons);
+  const libre = () => { const b = brouillons.get(''); return !b || !`${b.titre}${b.texte}`.trim(); };
+  let attend = null;
+  for (const [cle, b] of CV.brouillons) {
+    const la = suite(cle);
+    const ou = la ? la.id : (typeof cle === 'number' && libre() ? '' : cle);
+    if (ou !== cle) { brouillons.delete(cle); brouillons.set(ou, b); }
+    if (cle === CV.id) attend = ou;
+  }
+  const e = suite(CV.id);
+  CV = Object.assign(garde ? CV : Object.assign(cvNeuf(), { trace: CV.trace }), { W, aEcrire, brouillons });
+  // La règle ouverte a changé : elle se lit d'abord. Retirée, son texte commencé peut en faire une neuve.
+  if (CV.id !== null && (!e || e.id !== CV.id)) {
+    const commence = attend !== null;
+    Object.assign(CV, commence && !e ? { mode: 'ajouter', ajout: attend } : { mode: 'lire' }, commence ? { erreur: e
+      ? 'Cette règle vient de changer. Votre texte est gardé : relisez-la, puis cliquez sur « Modifier ».'
+      : 'Cette règle a été retirée, ou réservée à d’autres profils. Votre texte est gardé : cliquez sur « Ajouter » pour en faire une règle neuve.' } : {});
+    cvOuvrir(e);
+  }
+  if (_regleAttendue !== null) {
+    cvOuvrir(W.entrees.find((x) => x.id === _regleAttendue));
+    _regleAttendue = null;
+  }
+  cvDessiner();
+}
+
+/* ── L'image et ses zones ───────────────────────────────────────────────── */
+
+// Les points que l'image garde en vue ; null : tous. Pendant la relecture, ce qui est relu reste allumé.
+function cvEnVue() {
+  return CV.quoi === 'relire' || !cvFiltre() ? null : new Set(cvChoix());
+}
+
+// L'allure d'un point : relu ou à relire, en conflit, choisi, qui vient de changer, hors du filtre.
+function cvClasses(e, gardees) {
+  return [`cv-t${cvTeinte(e.genre)}`, aRelire(e) && 'creux', (e.conflit || mesureARevoir(e)) && 'en-alerte', e.id === CV.id && 'choisi',
+    e.id === CV.neuve && 'neuve', gardees && !gardees.has(e) && 'hors'].filter(Boolean).join(' ');
+}
+
+function htmlImage() {
+  const { r, points, vides } = CV.dessin;
+  const gardees = cvEnVue();
+  const rond = (x, y, rayon, plus) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rayon.toFixed(1)}"${plus}/>`;
+  return `<svg class="cv-dessin" viewBox="0 0 ${CV_L} ${CV_H}" role="img" data-trace="${CV.trace}"
+      aria-label="${plurielVue(points.length, 'règle', 'règles')}, une par point, rangées par zone">
+      <path class="cv-tronc" d="${cvCourbe(CV_TRONC)}"/><path class="cv-contour" d="${cvCourbe(CV_CONTOUR)}"/>
+      <g class="cv-vides">${vides.map(([x, y]) => rond(x, y, r * 0.4, '')).join('')}</g><g class="cv-traits"></g>
+      <g class="cv-points">${points.map((p) => rond(p.x, p.y, r, ` data-id="${p.e.id}" class="${cvClasses(p.e, gardees)}"`)).join('')}</g>
+    </svg>`;
+}
+
+// Les genres du serveur, puis ceux que des règles portent sans qu'il les annonce : on les lit, on n'y ajoute rien.
+function cvGenres() {
+  const connus = CV.W.genres.map((g) => g.cle);
+  const libelles = new Map(GENRES_VUE);
+  const autres = [...new Set(CV.W.entrees.map((e) => e.genre))].filter((g) => g && !connus.includes(g));
+  return CV.W.genres.concat(autres.map((g) => ({ cle: g, libelle: libelles.get(g) || g, ferme: true })));
+}
+
+// Les zones, autour de l'image : la légende, le filtre, et le chemin du clavier.
+function htmlZones() {
+  return cvGenres().map((g) => {
+    const siennes = CV.W.entrees.filter((e) => e.genre === g.cle);
+    const relire = siennes.filter(CV_TACHES.relire.garde).length;
+    return `<button type="button" class="cv-zone cv-t${cvTeinte(g.cle)}" data-cv="zone:${escHtml(g.cle)}" aria-pressed="${
+      CV.zone === g.cle}"><i class="cv-rond" aria-hidden="true"></i><span><b>${escHtml(g.libelle)}</b> ${siennes.length}${
+      relire ? `<small>${relire} à relire</small>` : ''}</span></button>`;
+  }).join('');
+}
+
+function htmlOutilsCerveau() {
+  const domaines = [...new Set(CV.W.entrees.map((e) => e.perimetre).filter(Boolean))].sort((a, b) => cvDomaine(a).localeCompare(cvDomaine(b), 'fr'));
+  const option = ([v, t]) => `<option value="${escHtml(v)}"${CV.domaine === v ? ' selected' : ''}>${escHtml(t)}</option>`;
+  return `<input type="search" name="cv-q" value="${escHtml(CV.q)}" placeholder="Chercher un mot, une règle"
+      aria-label="Chercher un mot, une règle" autocomplete="off" spellcheck="false">${domaines.length ? `<select name="cv-domaine"
+      aria-label="Domaine">${[['', 'Tous les domaines'], ...domaines.map((d) => [d, cvDomaine(d)]), [CV_SANS_DOMAINE, 'Sans domaine']]
+    .map(option).join('')}</select>` : ''}`;
+}
+
+/* ── Le panneau ─────────────────────────────────────────────────────────── */
+
+function cvBouton(geste, mot, classe) {
+  return `<button type="button" class="${classe || 'vue-btn second petit'}" data-cv="${escHtml(geste)}">${mot}</button>`;
+}
+
+// Une règle dans une liste : son point, son titre.
+function htmlLigneRegle(e, plus) {
+  return `<li><button type="button" class="cv-ligne cv-t${cvTeinte(e.genre)}${aRelire(e) ? ' creux' : ''}" data-cv="voir:${e.id}"><i
+      class="cv-rond" aria-hidden="true"></i><span>${escHtml(cvTitre(e))}${plus ? `<small>${plus}</small>` : ''}</span></button></li>`;
+}
+
+// Ce que la dernière écriture a fait, ou ce qui l'a empêchée.
+function htmlSuiteCerveau() {
+  if (CV.erreur) return `<p class="vue-alerte">${CV.erreur}</p>`;
+  return CV.dit ? `<div class="cv-fait">${iconeVue('coche')}<div>${CV.dit}</div></div>` : '';
+}
+
+// Où en est la relecture, parmi les règles dont ce compte décide.
+function htmlAvancee() {
+  const miennes = CV.W.entrees.filter((e) => e.decide);
+  const relues = miennes.filter((e) => !aRelire(e)).length;
+  return relues === miennes.length ? '' : `<div class="cv-avancee"><progress max="${miennes.length}" value="${relues}"
+      aria-label="Règles relues"></progress><span>${plurielVue(relues, 'règle relue', 'règles relues')} sur ${miennes.length}</span></div>`;
+}
+
+function htmlAccueilCerveau() {
+  const W = CV.W;
+  const tache = (geste, mots) => `<li>${cvBouton(geste, `<span>${escHtml(mots)}</span>${iconeVue('fleche')}`, 'cv-tache')}</li>`;
+  const taches = Object.entries(CV_TACHES).map(([cle, t]) => [cle, t, W.entrees.filter(t.garde).length]).filter(([, , n]) => n)
+    .map(([cle, t, n]) => tache(`tache:${cle}`, plurielVue(n, ...t.mots)))
+    .concat(W.ecrire ? CV.aEcrire.map((titre) => tache(`section:${titre}`, `À écrire : ${titre}`)) : []);
+  const signees = W.entrees.filter((e) => !aRelire(e) && e.porte !== 'demo')
+    .sort((a, b) => b.cree_le.localeCompare(a.cree_le) || b.id - a.id).slice(0, 5);
+  const notes = [
+    W.masquees ? `${plurielVue(W.masquees, 'règle réservée', 'règles réservées')} à d’autres profils.` : '',
+    W.tronque ? `Seules les ${W.entrees.length} règles les plus importantes s’affichent. Demandez les autres à votre IA.` : '',
+    W.ecrire ? '' : 'Pour modifier une règle, connectez-vous à votre compte.'].filter(Boolean);
+  return `<h2 class="cv-titre" tabindex="-1">${W.entrees.length ? plurielVue(W.entrees.length, 'règle', 'règles') : 'Aucune règle pour l’instant'}</h2>
+    ${W.entrees.length ? '' : '<p class="vue-doux">Le cerveau se remplit pendant l’installation, puis au fil du travail.</p>'}
+    ${taches.length ? `<section class="cv-bloc"><h3>À faire</h3>${htmlAvancee()}<ul class="cv-liste">${taches.join('')}</ul></section>` : ''}
+    ${signees.length ? `<section class="cv-bloc"><h3>Derniers changements</h3><ul class="cv-liste">${signees.map((e) =>
+    htmlLigneRegle(e, escHtml([dateVue(e.cree_le), auteurVue(e)].filter(Boolean).join(', ')))).join('')}</ul></section>` : ''}
+    ${W.ecrire ? `<div class="vue-actions">${cvBouton('ajouter:', 'Ajouter une règle')}</div>` : ''}
+    ${notes.map((n) => `<p class="vue-doux">${n}</p>`).join('')}`;
+}
+
+function htmlListeCerveau(choix) {
+  const T = Object.hasOwn(CV_TACHES, CV.quoi) ? CV_TACHES[CV.quoi] : null;
+  const cherche = CV.q.trim();
+  const zone = cvGenres().find((g) => g.cle === CV.zone);
+  const domaine = CV.domaine === CV_SANS_DOMAINE ? 'Sans domaine' : cvDomaine(CV.domaine);
+  const titre = T ? T.titre : (cherche ? `« ${cherche} »` : (zone ? zone.libelle : domaine));
+  const vide = cherche ? 'Aucune règle n’en parle.' : (T ? 'Tout est à jour.' : 'Rien d’écrit pour l’instant.');
+  return `<div class="cv-chemin">${cvBouton('accueil:', 'Tout le cerveau', 'dv-lien')}</div>
+    <h2 class="cv-titre" tabindex="-1">${escHtml(titre)} <span>${choix.length}</span></h2>
+    ${!T && !cherche && CV.zone ? `<p class="vue-doux">${cvZone(CV.zone).dit}</p>` : ''}
+    ${CV.quoi === 'relire' && choix.length ? `${htmlAvancee()}<p class="vue-doux">Personne ne les a encore confirmées. Lisez-les une par une, et
+      dites si c’est juste.</p><div class="vue-actions">${cvBouton(`voir:${choix[0].id}`, 'Commencer', 'vue-btn petit')}</div>` : ''}
+    ${choix.length ? `<ul class="cv-liste">${choix.map((e) => htmlLigneRegle(e)).join('')}</ul>` : `<p class="vue-vide">${vide}</p>`}
+    ${CV.W.ecrire && zone && !zone.ferme && !T ? `<div class="vue-actions">${
+    cvBouton(`ajouter:${CV.zone}`, cvZone(CV.zone).ajouter)}</div>` : ''}`;
+}
+
+// D'où vient une règle, en une phrase.
+function cvSignature(e) {
+  const le = e.cree_le ? ` le ${dateVue(e.cree_le)}` : '';
+  if (e.porte === 'demo') return 'Un exemple, pour la démonstration.';
+  if (e.porte === 'import') return `Reprise de vos documents${le}. Personne ne l’a encore relue ici.`;
+  const par = e.auteur ? ` par ${auteurVue(e)}` : '';
+  return sansAccentVue(e.nature) === 'hypothese' ? `Une hypothèse écrite${par}${le}. Personne ne l’a encore confirmée.` : `Signée${par}${le}.`;
+}
+
+// Sous une règle : d'où elle vient, qui l'a décidée, jusqu'à quand elle vaut.
+function htmlPiedRegle(e) {
+  const autorite = sansAccentVue(e.nature) === 'decide' && e.autorite && e.autorite !== e.domaine ? ` Décidé par : ${escHtml(e.autorite)}.` : '';
+  const validite = validiteVue(e.valide_du, e.valide_au, new Date());
+  return `<p class="vue-doux">${escHtml(cvSignature(e))}${autorite}${validite ? ` ${escHtml(majuscule(validite))}.` : ''}</p>`;
+}
+
+// Au-dessus de son titre : sa couleur, sa sorte, son domaine, ce qui l'empêche de faire foi.
+function htmlSorteRegle(e, W) {
+  return `<p class="cv-genre cv-t${cvTeinte(e.genre)}${aRelire(e) ? ' creux' : ''}"><i class="cv-rond" aria-hidden="true"></i>${
+    [cvZone(e.genre).un, e.perimetre ? escHtml(cvDomaine(e.perimetre, W)) : ''].filter(Boolean).join(' · ')}${
+    e.conflit ? badgeVue('confirmer', 'En conflit') : ''}${mesureARevoir(e) ? badgeVue('confirmer', 'Mesure à revoir') : ''}</p>`;
+}
+
+/* Un formulaire du panneau. `B` : le texte commencé ; `domaines` : [clé, mot], vide quand il n'y a rien à
+   choisir ; `aide` : ce qui se passe à l'envoi. */
+function htmlFormCerveau(geste, B, { genres, domaines, bouton, aide, options }) {
+  const choix = (nom, mot, liste, choisi) => `<label>${mot}<select name="${nom}">${liste.map(([v, t]) =>
+    `<option value="${escHtml(v)}"${v === choisi ? ' selected' : ''}>${escHtml(t)}</option>`).join('')}</select></label>`;
+  return `<form class="dv-form" data-cv-form="${geste}" autocomplete="off">
+      ${genres ? choix('genre', 'Zone', genres, B.genre) : ''}
+      <label>Titre<input type="text" name="titre" maxlength="190" required placeholder="L’essentiel en une ligne" value="${escHtml(B.titre)}"></label>
+      <label>Texte<textarea name="texte" rows="9" maxlength="${B.genre === 'cadre' ? 20000 : 8000}" required
+        placeholder="Comme vous l’expliqueriez à un collègue">${escHtml(B.texte)}</textarea></label>
+      ${domaines.length > 1 ? choix('domaine', 'Domaine', domaines, B.domaine) : ''}
+      <p class="dv-aide">${aide}</p>
+      <div class="dv-form-pied"><button type="submit" class="vue-btn petit">${bouton}</button>${cvBouton('annuler:', 'Annuler')}${
+  cvBouton(options, 'Plus d’options', 'dv-lien')}</div>
+    </form>`;
+}
+
+/* Les domaines où qui en décide peut ranger une règle : le sien d'abord, puis ceux dont il décide. Sans domaine,
+   elle va dans n'importe lequel ; elle ne le perd plus ensuite. Un sujet change de domaine en entier : aucun choix
+   quand une autre règle porte la même ancre. */
+function cvDomaines(e) {
+  if (e.genre === 'cadre' || !e.decide || CV.W.entrees.some((x) => x !== e && x.ancre === e.ancre)) return [];
+  const decidee = sansAccentVue(e.nature) === 'decide';
+  const tous = [e.perimetre, ...CV.W.mandats, ...(e.perimetre || decidee ? [] : CV.W.perimetres.map((p) => p.cle))];
+  return [...new Set(tous)].filter((d) => d || !decidee).map((d) => [d, d ? cvDomaine(d) : 'Sans domaine']);
+}
+
+// Ce que son lecteur ne peut pas demander de remplacer : un « décidé », une mesure sans sa requête. Il le contredit.
+function cvContredit(e) {
+  const nature = sansAccentVue(e.nature);
+  return !e.decide && (nature === 'decide' || (nature === 'mesure' && !(e.mesure && e.mesure.requete)));
+}
+
+// Une règle change ce que l'IA sait, jamais le calcul d'une carte : la page le dit avant d'enregistrer.
+const CV_CALCULS = ' Les cartes gardent leur calcul : pour le changer, demandez-le à votre IA.';
+
+// Avant d'enregistrer, la page dit qui lira le texte : l'historique le garde, même corrigé ensuite.
+function htmlModifierRegle(e) {
+  const date = (choisir) => `Si la règle change à partir d’une date, ${choisir} « Compléter ».`;
+  let lu = 'Tout le monde lira le nouveau.';
+  if (e.sources.length) lu = date('ouvrez « Plus d’options » et choisissez');
+  else if (e.genre !== 'cadre') {
+    lu = `Tout le monde lira le nouveau : pour le réserver à qui a accès à certaines données, ouvrez « Plus d’options ». ${date('choisissez-y')}`;
+  }
+  return htmlFormCerveau('modifier', CV.brouillons.get(e.id) || { genre: e.genre, titre: cvTitre(e), texte: e.texte, domaine: e.perimetre }, {
+    domaines: cvDomaines(e), options: `options:${e.id}`, bouton: e.decide ? 'Enregistrer' : 'Proposer',
+    aide: e.decide ? `Votre texte remplace l’ancien tout de suite, y compris pour le passé. L’historique garde l’ancien. ${lu}${e.genre === 'cadre' ? '' : CV_CALCULS}`
+      : `Un responsable lira votre version, puis ${cvContredit(e) ? 'gardera la bonne' : 'décidera'}. D’ici là, la règle ne change pas.` });
+}
+
+function htmlAjouterRegle() {
+  const B = CV.brouillons.get(CV.ajout);
+  const Z = cvZone(B.genre);
+  const cles = B.genre === 'cadre' ? [] : [...new Set(['', ...CV.W.perimetres.map((p) => p.cle), ...CV.W.mandats])];
+  return `<div class="cv-chemin">${cvBouton('retour:', 'Retour', 'dv-lien')}</div>
+    <h2 class="cv-titre" tabindex="-1">${Z.ajouter}</h2>
+    ${htmlFormCerveau('ajouter', B, { genres: CV.W.genres.map((g) => [g.cle, g.libelle]), options: 'options:', bouton: 'Ajouter',
+    domaines: cles.map((d) => [d, d ? cvDomaine(d) : (CV.W.perimetres.length ? 'Celui de mon groupe' : 'Sans domaine')]),
+    aide: `${Z.dit}${B.genre === 'cadre' ? '' : ` Une fois en vigueur, ${(B.sources || []).length ? 'seuls ceux qui lisaient l’ancienne la liront.'
+      : 'tout le monde la lira : pour la réserver à qui a accès à certaines données, ouvrez « Plus d’options ».'}${CV_CALCULS}`}` })}`;
+}
+
+function htmlRetirerRegle(e) {
+  return `<form class="dv-form cv-bloc" data-cv-form="retirer" autocomplete="off">
+      <p>${e.decide ? 'Votre IA ne la suivra plus. L’historique la garde.' : 'Un responsable décidera. D’ici là, elle reste en vigueur.'}</p>
+      <label>Pourquoi ? (facultatif)<input type="text" name="texte" maxlength="500"></label>
+      <div class="dv-form-pied"><button type="submit" class="vue-btn petit">${e.decide ? 'Retirer' : 'Proposer'}</button>${
+  cvBouton('annuler:', 'Annuler')}</div>
+    </form>`;
+}
+
+// Celles qui disent le contraire d'elle, sur le même sujet. En garder une demande de décider de toutes.
+function cvContraires(e) { return e.conflit ? CV.W.entrees.filter((x) => x.ancre === e.ancre && x.conflit && x !== e) : []; }
+function cvTranche(e) { return CV.W.ecrire && [e, ...cvContraires(e)].every((x) => x.decide); }
+
+/* Ce qu'on peut faire d'une règle. `decide` absent : le serveur n'a pas pu dire qui en décide, la page n'offre
+   rien. Ce que le lecteur ne pourrait pas retirer — un « décidé », une mesure —, il propose de le corriger. Une
+   mesure se corrige avec sa requête, dans la fenêtre d'écriture ; à revoir, elle ne se signe pas : ce serait prendre
+   pour bon le chiffre qu'elle ne prouve plus. */
+function htmlGestesRegle(e) {
+  if (!CV.W.ecrire || e.decide === null) return '';
+  const retirable = e.decide || ['declare', 'hypothese'].includes(sansAccentVue(e.nature));
+  const signer = cvContraires(e).length ? (cvTranche(e) ? cvBouton(`garder:${e.id}`, 'Garder celle-ci', 'vue-btn petit') : '')
+    : (e.decide && aRelire(e) ? cvBouton(`juste:${e.id}`, 'C’est juste', 'vue-btn petit') : '');
+  const requete = !!(e.mesure && e.mesure.requete);
+  return `${e.decide && sansAccentVue(e.nature) === 'mesure' && !requete
+    ? '<p class="vue-doux">Sa requête manque : confirmée ou corrigée, elle passera de « mesuré » à « déclaré ».</p>' : ''}
+    <div class="vue-actions cv-gestes">${mesureARevoir(e) ? '' : signer}${
+  cvBouton(`${requete ? 'options' : 'modifier'}:${e.id}`, e.decide ? 'Modifier' : 'Proposer une correction')}${
+  retirable ? cvBouton(`retirer:${e.id}`, e.decide ? 'Retirer' : 'Proposer de la retirer') : ''}</div>`;
+}
+
+// Qui décide de ces règles en garde une ; l'historique garde les autres.
+function htmlConflit(e) {
+  const autres = cvContraires(e);
+  const garder = cvTranche(e);
+  return autres.length ? `<section class="cv-bloc"><h3>${autres.length > 1 ? 'D’autres règles disent' : 'Une autre règle dit'} le contraire</h3>
+    ${autres.map((x) => `<div class="dv-reponse"><b>${escHtml(cvTitre(x))}</b>${htmlTexteRegle(x.texte)}${
+    garder && !mesureARevoir(x) ? `<div class="vue-actions">${cvBouton(`garder:${x.id}`, 'Garder celle-ci')}</div>` : ''}</div>`).join('')}${
+    garder ? '' : '<p class="vue-doux">Un responsable doit choisir.</p>'}</section>` : '';
+}
+
+function htmlRegle(e) {
+  const choix = cvChoix();
+  const i = choix.indexOf(e);
+  const liees = [...new Set(CV.liens.filter((l) => l.includes(e)).map(([a, b]) => (a === e ? b : a)))];
+  const pas = (n, mot, classe) => `<button type="button" class="cv-pas${classe}" data-cv="voir:${choix[(i + n + choix.length) % choix.length].id}"
+      aria-label="${mot}">${iconeVue('fleche')}</button>`;
+  const tete = `<div class="cv-chemin">${cvBouton(cvFiltre() ? 'retour:' : 'accueil:', cvFiltre() ? 'Retour à la liste' : 'Tout le cerveau', 'dv-lien')}${
+    cvFiltre() && i >= 0 && choix.length > 1 ? `<span>${i + 1} sur ${choix.length}${pas(-1, 'Précédente', ' avant')}${pas(1, 'Suivante', '')}</span>` : ''}</div>
+    ${htmlSorteRegle(e, CV.W)}`;
+  if (CV.mode === 'modifier' || cvBrouillon(e)) return `${tete}<h2 class="cv-titre" tabindex="-1">Modifier</h2>${htmlModifierRegle(e)}`;
+  return `${tete}
+    <h2 class="cv-titre" tabindex="-1">${escHtml(cvTitre(e))}</h2>
+    ${htmlTexteRegle(e.texte)}${htmlMesure(e)}
+    ${htmlPiedRegle(e)}
+    ${CV.mode === 'retirer' ? htmlRetirerRegle(e) : htmlGestesRegle(e)}
+    ${htmlConflit(e)}
+    ${htmlChiffresConcernes(e)}
+    ${liees.length ? `<section class="cv-bloc"><h3>Reliée à</h3><div class="cv-liees">${liees.slice(0, 12).map((x) => cvBouton(`voir:${x.id}`,
+    `<i class="cv-rond" aria-hidden="true"></i><span>${escHtml(cvTitre(x))}</span>`, `cv-lien cv-t${cvTeinte(x.genre)}${aRelire(x) ? ' creux' : ''}`)).join('')}${
+    liees.length > 12 ? `<span class="vue-doux">et ${plurielVue(liees.length - 12, 'autre', 'autres')}</span>` : ''}</div></section>` : ''}
+    <details class="cv-details"><summary>Détails</summary><p class="dv-entree-pied">${natureVue(e.nature)}${
+  piedEntree(e, new Date(), true).map((m) => `<span>${m}</span>`).join('')}${cvBouton(`historique:${e.ancre}`, 'Historique', 'dv-lien')}</p></details>`;
+}
+
+function htmlPanneau() {
+  if (CV.mode === 'ajouter') return htmlAjouterRegle();
+  const e = cvRegle();
+  if (e) return htmlRegle(e);
+  return cvFiltre() ? htmlListeCerveau(cvChoix()) : htmlAccueilCerveau();
+}
+
+function htmlCerveau() {
+  if (!CV.W.servie) return '';
+  if (!CV.W.lisible) {
+    return '<p class="vue-alerte">Les règles n’ont pas pu être lues : la base du cockpit ne répond pas. Rechargez la page dans quelques minutes.</p>';
+  }
+  return `<section class="cv" aria-label="Le cerveau de l’entreprise">
+      <div class="cv-scene"><div class="cv-outils">${htmlOutilsCerveau()}</div>
+        <div class="cv-image">${htmlImage()}<div class="cv-bulle" hidden></div></div><div class="cv-zones">${htmlZones()}</div>
+        ${CV.W.entrees.some(aRelire) ? `<p class="cv-legende"><span><i class="cv-rond" aria-hidden="true"></i>relue</span><span class="creux"><i
+          class="cv-rond" aria-hidden="true"></i>à relire</span></p>` : ''}</div>
+      <div class="cv-panneau"><div class="cv-dit" role="status">${htmlSuiteCerveau()}</div><div class="cv-contenu">${htmlPanneau()}</div></div>
+    </section>`;
+}
+
+/* ── Écrire ─────────────────────────────────────────────────────────────── */
+
+/* Le corps d'une écriture sur la règle `e` : une nouvelle version de son ancre, avec tous ses champs. Qui en
+   décide la remplace, ou la retire. Les autres proposent ; ce qu'ils ne peuvent pas remplacer (`cvContredit`), leur
+   texte le contredit, et un responsable tranche. */
+function cvCorps(e, relation, champs) {
+  const nature = sansAccentVue(e.nature);
+  const prouvee = nature === 'mesure' && !!(e.mesure && e.mesure.requete);
+  const corps = { partage: 'commune', ancre: e.ancre, genre: e.genre, nature: nature === 'decide' && e.decide ? 'decide' : 'declare',
+    titre: e.titre, texte: e.texte, sources: e.sources, domaine: e.domaine, valide_du: e.valide_du, valide_au: e.valide_au,
+    relation: cvContredit(e) ? 'contredit' : relation, remplace: [e.id] };
+  if (prouvee && relation === 'remplace') {
+    corps.nature = 'mesure';
+    corps.mesure = { requete: e.mesure.requete, resultat: e.mesure.resultat, le: e.mesure.le };
+  }
+  return Object.assign(corps, champs);
+}
+
+// Garder une version, parmi celles qui se contredisent : elle les remplace toutes. Face à une décision, c'en est une.
+function cvCorpsGarder(e) {
+  const toutes = CV.W.entrees.filter((x) => x.ancre === e.ancre && x.conflit);
+  const decidee = toutes.find((x) => sansAccentVue(x.nature) === 'decide');
+  const corps = cvCorps(e, 'remplace', Object.assign({ remplace: toutes.map((x) => x.id) }, decidee ? { nature: 'decide', domaine: decidee.domaine } : {}));
+  if (decidee) delete corps.mesure;
+  return corps;
+}
+
+// Une règle neuve. Une décision, dans un domaine dont le compte décide, est « décidée » ; le reste est « déclaré ».
+function cvCorpsNeuf(B, W = CV.W) {
+  const [domaine, sources] = B.genre === 'cadre' ? ['', []] : [B.domaine, B.sources || []];
+  const section = B.genre === 'cadre' && B.section ? B.section : B.titre;
+  return { partage: 'commune', ancre: ancreProposee(B.genre, section), genre: B.genre, titre: B.titre, texte: B.texte, sources, domaine,
+    nature: B.genre === 'decision' && W.mandats.includes(domaine) ? 'decide' : 'declare' };
+}
+
+/* Une règle vient de changer : la page le sait sans tout relire. Les versions remplacées s'en vont ; la neuve prend
+   leur place dans l'image (`depuis`). `r` : ce que le serveur en a fait. → les versions remplacées. */
+function cvPoser(corps, r) {
+  const { version } = r;
+  const visees = CV.W.entrees.filter((x) => vueTableau(corps.remplace).includes(x.id));
+  CV.W.entrees = CV.W.entrees.filter((x) => !visees.includes(x));
+  if (corps.relation !== 'retrait') {
+    const M = vueObjet(typeof META === 'undefined' ? null : META);
+    // Une décision relue telle quelle reste à qui l'a prise ; réécrite, le serveur dira à qui elle est (`_DECISION`).
+    const relue = visees.find((x) => sansAccentVue(x.nature) === 'decide'
+      && ['domaine', 'titre', 'texte', 'valide_du', 'valide_au'].every((k) => x[k] === corps[k]));
+    CV.W.entrees.push(lireEntree(Object.assign({}, corps, { id: version, porte: 'web', auteur: vueObjet(M.compte).email, decide: true,
+      cree_le: new Date().toISOString(), autorite: relue ? relue.autorite : '', perimetre: corps.domaine || r.groupe || (visees[0] || {}).perimetre,
+      chiffres: (visees[0] || {}).chiffres, depuis: Math.min(version, ...visees.map((x) => x.depuis || x.id)) })));
+    CV.neuve = version;
+  }
+  cvDessiner();
+  return visees;
+}
+
+// Le panneau se fige le temps d'un envoi : un double clic n'écrit pas deux fois.
+function cvFiger(envoi) {
+  CV.envoi = envoi;
+  const panneau = document.querySelector('.cv-panneau');
+  if (panneau) panneau.classList.toggle('envoi', envoi);
+}
+
+// Ce qu'une écriture a fait : elle s'applique, ou elle attend une décision.
+function cvDire(corps, r) {
+  if (r.etat !== 'validee') {
+    // Personne ne pourrait en décider : le serveur le dit, et pourquoi.
+    const seul = /^(personne|aucune des personnes) /.test(r.avertissement) ? `<p>${escHtml(majuscule(r.avertissement))}.</p>` : '';
+    return `<p>Proposée : ${escHtml(quiDecideVue(r))} décidera.</p>${seul}${r.demande !== null && demandesServies()
+      ? cvBouton(`demande:${r.demande}`, 'Voir ma demande', 'dv-lien') : ''}`;
+  }
+  const mot = { retrait: 'Retirée', remplace: 'Signée' }[corps.relation] || 'Ajoutée';
+  // Retirée, elle quitte l'image : son historique s'ouvre encore d'ici.
+  return `<p>${mot} : « ${escHtml(cvTitre(corps))} ».</p>${corps.relation === 'retrait'
+    ? cvBouton(`historique:${corps.ancre}`, 'Historique', 'dv-lien') : (corps.relation ? '' : htmlDejaDit(r))}`;
+}
+
+/* Un refus : le texte commencé reste, sa raison se lit au-dessus. Une règle que quelqu'un a changée ou retirée
+   entre-temps : la page se relit, et dit où attend le texte commencé (`cvReprendre`). */
+function cvRefuser(corps, r) {
+  const message = vueTexte(r.message);
+  const deja = r.conflit ? CV.W.entrees.find((x) => x.ancre === corps.ancre) : null;
+  const change = !r.conflit && corps.relation && /^(remplace|relation) :/.test(message);
+  CV.dit = '';
+  if (change) CV.erreur = 'Cette règle vient de changer.';
+  else if (deja) CV.erreur = `Une règle porte déjà ce titre. ${cvBouton(`voir:${deja.id}`, 'La voir', 'dv-lien')}`;
+  else CV.erreur = r.conflit ? 'Une règle porte déjà ce titre. Changez-le.' : `${escHtml(majuscule(message))}.`;
+  const panneau = document.querySelector('.cv-panneau');
+  if (panneau) {
+    panneau.querySelector('.cv-dit').innerHTML = htmlSuiteCerveau();
+    panneau.scrollTop = 0;
+  }
+  if (change) rafraichirDoctrine();
+  return r;
+}
+
+async function cvEnvoyer(corps) {
+  if (CV.envoi) return null;
+  const suite = cvChoix();
+  const rang = suite.indexOf(cvRegle());
+  const partis = corps.relation ? corps.remplace : [CV.ajout];
+  cvFiger(true);
+  const r = await envoyerVersion(corps);
+  cvFiger(false);
+  if (!r.ok) return cvRefuser(corps, r);
+  for (const cle of partis) CV.brouillons.delete(cle);
+  Object.assign(CV, { dit: cvDire(corps, r), erreur: '' });
+  const ouverte = cvRegle();
+  const visees = r.etat === 'validee' ? cvPoser(corps, r) : [];
+  // Encore sur elle : la suivante de la tâche, ou elle-même, à jour — à moins d'avoir ouvert autre chose entre-temps.
+  if (r.etat === 'validee' && (CV.mode === 'ajouter' || (ouverte && !cvRegle()))) {
+    const reste = cvChoix();
+    const neuve = CV.W.entrees.find((x) => x.id === r.version) || null;
+    cvOuvrir(CV.quoi ? suite.slice(rang + 1).find((x) => reste.includes(x)) || reste[0] || null : neuve);
+  }
+  CV.mode = 'lire';
+  cvMontrer(true);
+  // Ce que seul le serveur sait : une section que le fichier gardait vide vit en base ; un conflit est levé, ou non.
+  if ((corps.genre === 'cadre' && !corps.relation) || visees.some((x) => x.conflit)) rafraichirDoctrine();
+  return r;
+}
+
+// Un texte commencé ici — sur la règle n° `id`, ou null — est parti par la fenêtre d'écriture : la page, en se
+// relisant, montre ce qu'il est devenu.
+function cvEcrite(id, version) {
+  CV.brouillons.delete(id === null ? CV.ajout : id);
+  Object.assign(CV, { mode: 'lire', dit: '', erreur: '' }, version === null ? {} : { id: version, neuve: version });
+}
+
+/* ── Les gestes ─────────────────────────────────────────────────────────── */
+
+function cvOuvrir(e) { CV.id = e ? e.id : null; }
+
+// Un trait d'une règle à une autre, qui s'incurve vers le centre du cerveau.
+function cvTrait(a, b) {
+  const milieu = [(a.x + b.x) / 2, (a.y + b.y) / 2].map((v, i) => (v + (CV_CENTRE[i] - v) * 0.2).toFixed(1));
+  return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${milieu.join(' ')} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+}
+
+/* Reposer ce que l'état a changé, sans toucher au champ où l'on écrit. `lire` : l'attention va au panneau — son
+   titre prend le focus, et il vient à l'écran quand il est sous l'image. */
+function cvMontrer(lire) {
+  const cv = document.querySelector('.cv');
+  if (!cv) return;
+  const un = (sel) => cv.querySelector(sel);
+  if (un('.cv-dessin').getAttribute('data-trace') !== String(CV.trace)) {
+    un('.cv-image').innerHTML = `${htmlImage()}<div class="cv-bulle" hidden></div>`;
+  } else {
+    const gardees = cvEnVue();
+    const parId = new Map(CV.W.entrees.map((e) => [String(e.id), e]));
+    for (const rond of un('.cv-points').children) rond.setAttribute('class', cvClasses(parId.get(rond.getAttribute('data-id')), gardees));
+  }
+  const e = cvRegle();
+  const place = new Map(CV.dessin.points.map((p) => [p.e, p]));
+  un('.cv-traits').innerHTML = e ? `<path class="cv-t${cvTeinte(e.genre)}" d="${CV.liens.filter((l) => l.includes(e))
+    .map(([a, b]) => cvTrait(place.get(a), place.get(b))).join('')}"/>` : '';
+  un('.cv-zones').innerHTML = htmlZones();
+  // La zone qui parle reste en place : un lecteur d'écran l'annonce quand elle change.
+  un('.cv-dit').innerHTML = htmlSuiteCerveau();
+  un('.cv-contenu').innerHTML = htmlPanneau();
+  poserValeursCourtes(un('.cv-contenu'));
+  if (!lire) return;
+  un('.cv-bulle').hidden = true;
+  const panneau = un('.cv-panneau');
+  panneau.scrollTop = 0;
+  if (panneau.getBoundingClientRect().top >= un('.cv-image').getBoundingClientRect().bottom && panneau.scrollIntoView) {
+    panneau.scrollIntoView({ block: 'start' });
+  }
+  const titre = un('.cv-titre');
+  if (titre && titre.focus) titre.focus({ preventScroll: true });
+}
+
+// Aller ailleurs dans le cerveau : ce qu'une écriture a dit s'efface.
+function cvAller(etat) {
+  Object.assign(CV, { mode: 'lire', dit: '', erreur: '', neuve: null }, etat);
+  const outils = document.querySelector('.cv-outils');
+  if (outils && ('q' in etat || 'domaine' in etat)) outils.innerHTML = htmlOutilsCerveau();
+  cvMontrer(true);
+}
+
+const CV_ACCUEIL = { id: null, zone: '', quoi: '', q: '', domaine: '' };
+const CV_GESTES = {
+  accueil: () => cvAller(CV_ACCUEIL),
+  retour: () => cvAller({ id: null }),
+  zone: (genre) => cvAller({ id: null, quoi: '', zone: CV.zone === genre && CV.id === null ? '' : genre }),
+  tache: (quoi) => cvAller(Object.assign({}, CV_ACCUEIL, { quoi })),
+  voir: (id) => {
+    cvOuvrir(CV.W.entrees.find((e) => e.id === vueEntier(id)));
+    cvAller({});
+  },
+  modifier: () => cvAller({ mode: 'modifier' }),
+  retirer: () => cvAller({ mode: 'retirer' }),
+  annuler: () => {
+    if (CV.mode !== 'retirer') CV.brouillons.delete(CV.mode === 'ajouter' ? CV.ajout : CV.id);
+    cvAller({});
+  },
+  // Un texte commencé reste, dans la zone où l'on veut maintenant le ranger.
+  ajouter: (genre) => {
+    const B = CV.brouillons.get('') || { titre: '', texte: '', genre: 'regle', domaine: CV.domaine === CV_SANS_DOMAINE ? '' : CV.domaine };
+    CV.brouillons.set('', Object.assign(B, genre ? { genre } : {}));
+    cvAller({ mode: 'ajouter', ajout: '', id: null });
+  },
+  section: (titre) => {
+    if (!CV.brouillons.has(titre)) CV.brouillons.set(titre, { genre: 'cadre', titre, texte: '', domaine: '', section: titre });
+    cvAller({ mode: 'ajouter', ajout: titre, id: null });
+  },
+  juste: () => cvEnvoyer(cvCorps(cvRegle(), 'remplace')),
+  garder: (id) => cvEnvoyer(cvCorpsGarder(CV.W.entrees.find((e) => e.id === vueEntier(id)))),
+  // La fenêtre d'écriture, sur le texte commencé : sources, dates, mesure.
+  options: (id) => {
+    const B = CV.brouillons.get(id ? CV.id : CV.ajout);
+    const e = id ? cvRegle() : { id: null, sources: B.sources };
+    return ouvrirEcriture(B ? B.genre : e.genre, CV.W, null, Object.assign({}, e, B ? { genre: B.genre, titre: B.titre, texte: B.texte,
+      domaine: B.domaine } : {}, B && B.section ? { ancre: ancreProposee('cadre', B.section) } : {}));
+  },
+  historique: (ancre) => ouvrirHistorique(ancre),
+  demande: (id) => ouvrirDemande(id),
+};
+
+// Le point le plus proche de la souris ou du doigt, parmi ceux qui sont en vue, ou null s'il n'y en a pas tout près.
+function cvPointSous(ev, svg) {
+  const cadre = svg.getBoundingClientRect();
+  // L'image tient en entier dans son cadre, au milieu : un point du dessin fait `echelle` pixels.
+  const echelle = Math.min(cadre.width / CV_L, cadre.height / CV_H);
+  if (!echelle) return null;
+  const [dx, dy] = [(cadre.width - CV_L * echelle) / 2, (cadre.height - CV_H * echelle) / 2];
+  const [x, y] = [ev.clientX - cadre.left, ev.clientY - cadre.top];
+  const gardees = cvEnVue();
+  let [proche, d] = [null, Math.max(CV.dessin.r * 1.6 * echelle, 18)];
+  for (const { e, x: ex, y: ey } of CV.dessin.points) {
+    const p = { e, x: dx + ex * echelle, y: dy + ey * echelle, large: cadre.width };
+    const la = Math.hypot(p.x - x, p.y - y);
+    if (la < d && (!gardees || gardees.has(e))) [proche, d] = [p, la];
+  }
+  return proche;
+}
+
+// Au survol, le titre de la règle.
+function cvSurvoler(ev) {
+  const svg = ev.target.closest('.cv-dessin');
+  const p = svg ? cvPointSous(ev, svg) : null;
+  const bulle = document.querySelector('.cv-bulle');
+  bulle.hidden = !p;
+  if (svg) svg.style.cursor = p ? 'pointer' : '';
+  if (!p) return;
+  bulle.textContent = cvTitre(p.e);
+  bulle.style.left = `${Math.max(120, Math.min(p.large - 120, p.x))}px`;
+  bulle.style.top = `${p.y - 10}px`;
+}
+
+/* Garder ce qu'on tape : un clic sur un autre point ne le perd pas. → le texte commencé, ou null. Il garde les
+   sources de sa règle : retirée entre-temps, elle ne devient pas, une fois réécrite, lisible par tous. */
+function cvSaisir(form) {
+  const geste = form.getAttribute('data-cv-form');
+  if (geste === 'retirer') return null;
+  const e = geste === 'modifier' ? cvRegle() : null;
+  const cle = e ? e.id : CV.ajout;
+  const B = Object.assign({}, CV.brouillons.get(cle), { titre: texteDuChamp(form, 'titre'), texte: texteDuChamp(form, 'texte') },
+    e ? { id: e.id, genre: e.genre, domaine: e.perimetre, sources: e.sources } : { genre: texteDuChamp(form, 'genre') });
+  if (form.querySelector('[name="domaine"]')) B.domaine = texteDuChamp(form, 'domaine');
+  CV.brouillons.set(cle, B);
+  return B;
+}
+
+function cvSoumettre(form) {
+  const B = cvSaisir(form);
+  const e = cvRegle();
+  if (!B) return cvEnvoyer(cvCorps(e, 'retrait', { texte: texteDuChamp(form, 'texte').trim() || 'Sans raison écrite.' }));
+  Object.assign(B, { titre: B.titre.trim(), texte: B.texte.trim() });
+  if (!e) return cvEnvoyer(cvCorpsNeuf(B));
+  return cvEnvoyer(cvCorps(e, 'remplace', Object.assign({ titre: B.titre, texte: B.texte }, B.domaine === e.perimetre ? {} : { domaine: B.domaine })));
+}
+
+// Un seul écouteur par geste, sur la section : ce qu'elle contient se repose sans se rebrancher.
+function brancherCerveau(cv) {
+  cv.onclick = (ev) => {
+    const bouton = ev.target.closest('[data-cv]');
+    if (bouton) {
+      const [geste, ...reste] = bouton.getAttribute('data-cv').split(':');
+      return CV_GESTES[geste](reste.join(':'));
+    }
+    const svg = ev.target.closest('.cv-dessin');
+    const p = svg && cvPointSous(ev, svg);
+    return p ? CV_GESTES.voir(p.e.id) : null;
+  };
+  cv.oninput = (ev) => {
+    const form = ev.target.closest('form');
+    if (form) cvSaisir(form);
+    else if (ev.target.getAttribute('name') === 'cv-q') {
+      Object.assign(CV, { id: null, quoi: '', mode: 'lire', dit: '', erreur: '', q: ev.target.value });
+      cvMontrer();
+    }
+  };
+  cv.onchange = (ev) => {
+    const nom = ev.target.getAttribute('name');
+    if (nom === 'cv-domaine') cvAller({ id: null, domaine: ev.target.value });
+    // La zone d'une règle neuve : ce qu'on y range et ses domaines changent, le texte reste.
+    else if (nom === 'genre') { cvSaisir(ev.target.closest('form')); cvMontrer(); cv.querySelector('[name="genre"]').focus(); }
+  };
+  cv.onsubmit = (ev) => { ev.preventDefault(); return cvSoumettre(ev.target); };
+  cv.onmousemove = cvSurvoler;
+  cv.onmouseleave = () => { cv.querySelector('.cv-bulle').hidden = true; };
+}
+
+/* ═══ LES RÈGLES D'UN CHIFFRE — dans son panneau ════════════════════════
+   Le panneau d'un chiffre (core.js, « LE PANNEAU D'UN CHIFFRE ») montre les règles qui en parlent, la plus proche
+   d'abord (`GET /api/kpi/<clé>/regles`, `liens_core`). Une règle s'y lit, s'y corrige et s'y ajoute sans quitter le
+   chiffre ; elle dit les autres chiffres qu'elle concerne. Corriger une règle change ce que suit l'IA, pas le calcul
+   des cartes : le panneau le dit, et offre d'en demander la mise à jour. Les mots, la signature et l'envoi sont ceux
+   du cerveau ; rien ici ne touche à ce qu'on y regarde (`CV`). `_panneauKpi.W` : les règles lues. */
+const LIGNES_EN_VUE = 6;
+
+// Une liste du panneau : ses premières lignes, les autres sous « Voir les N autres ».
+function htmlListeKpi(lignes, unAutre, autres) {
+  const reste = lignes.slice(LIGNES_EN_VUE);
+  const liste = (l) => `<ul class="pk-liste">${l.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+  return `${liste(lignes.slice(0, LIGNES_EN_VUE))}${reste.length ? `<details class="pk-autres"><summary>${
+    reste.length > 1 ? `Voir les ${reste.length} ${autres}` : `Voir ${unAutre}`}</summary>${liste(reste)}</details>` : ''}`;
+}
+
+function htmlLigneKpi(attribut, mot, bout, avant = '', classe = '') {
+  return `<button type="button" class="pk-ligne${classe}" ${attribut}>${avant}<span>${escHtml(mot)}</span>${bout}${CHEVRON_KPI}</button>`;
+}
+
+/* Les chiffres qu'une règle concerne, chacun ouvre son panneau (`data-gokpi`). Un tableau, un graphique le disent ;
+   la valeur d'un chiffre seul arrive ensuite (`poserValeursCourtes`). */
+function htmlChiffresConcernes(e, suite = '') {
+  const lignes = vueTableau(e.chiffres).map(kpiParCle).filter(Boolean).map((k) => htmlLigneKpi(`data-gokpi="${escHtml(k.key)}"`,
+    titreOrdre(k.key), k.type === 'scalar' ? `<small data-valeur="${escHtml(k.key)}"></small>` : `<small>${sorteDeKpi(k)}</small>`));
+  return lignes.length ? `<section class="cv-bloc"><h3>Les chiffres concernés</h3>${
+    htmlListeKpi(lignes, 'l’autre', 'autres')}${suite}</section>` : '';
+}
+
+function sorteDeKpi(k) {
+  if (k.type === 'table') return 'Tableau';
+  return !CARD_RENDERERS[k.type] && ['bar', 'timeseries', 'line', 'pie'].includes(k.type) ? 'Graphique' : '';
+}
+
+// Les valeurs, une par une, pour ménager la base ; celles d'une liste repliée quand on la déplie.
+async function poserValeursCourtes(racine) {
+  if (!racine || !racine.querySelectorAll) return;
+  racine.querySelectorAll('.pk-autres').forEach((d) => { d.ontoggle = () => (d.open ? poserValeursCourtes(d) : null); });
+  for (const hote of racine.querySelectorAll('[data-valeur]')) {
+    const repliee = hote.closest('.pk-autres');
+    if (hote.textContent || hote.isConnected === false || (repliee && repliee !== racine && !repliee.open)) continue;
+    const valeur = await valeurCourte(hote.getAttribute('data-valeur'));
+    if (valeur) hote.textContent = valeur;
+  }
+}
+
+/* Lue par le panneau (ouvrirKpi). Le chiffre refusé, ou sans règles en base : la partie ne s'affiche pas. */
+async function poserReglesKpi(cle) {
+  const P = _panneauKpi;
+  const r = await jfetchSur(`/api/kpi/${encodeURIComponent(cle)}/regles`, { method: 'GET' });
+  if (_panneauKpi !== P) return;
+  if (r.status === 401) { location.reload(); return; }
+  const D = r.ok ? vueObjet(r.data) : {};
+  P.tables = vueTableau(D.tables).map(vueObjet);
+  P.W = D.vivante ? lireVivante(D.vivante) : null;
+  P.reglesMuettes = r.status === 0 || r.status >= 500 || (!!P.W && !P.W.lisible);
+  montrerReglesKpi();
+  if (P.tables.length && !$('#bloc-source').hidden) poserSourceKpi();
+}
+
+function montrerReglesKpi() {
+  const P = _panneauKpi;
+  const titre = titreKpi('Les règles de ce chiffre');
+  let html = '';
+  if (P.reglesMuettes) html = `${titre}<p class="pk-doux">Les règles n’ont pas pu être lues. Réessayez dans un instant.</p>`;
+  else if (P.W && P.W.servie) {
+    const lignes = P.W.entrees.map((e) => htmlLigneKpi(`data-regle="${e.id}"`, cvTitre(e),
+      `<small>${e.conflit ? 'En conflit' : cvZone(e.genre).un}</small>`, '<i class="cv-rond" aria-hidden="true"></i>',
+      ` cv-t${cvTeinte(e.genre)}${aRelire(e) ? ' creux' : ''}`));
+    const ecrire = (classe) => (P.W.ecrire ? `<button type="button" class="${classe}" data-kpi="ecrire">Écrire une règle</button>` : '');
+    html = titre + (lignes.length ? `${htmlListeKpi(lignes, 'l’autre', 'autres')}${ecrire('pk-lien')}`
+      : `<div class="pk-vide"><p>Aucune règle ne parle encore de ce chiffre.</p>${ecrire('btn')}</div>`);
+  }
+  const bloc = poserPartieKpi('bloc-regles', html);
+  if (!bloc) return;
+  bloc.querySelectorAll('[data-regle]').forEach((b) => { b.onclick = () => ouvrirRegleKpi(vueEntier(b.getAttribute('data-regle'))); });
+  const neuve = bloc.querySelector('[data-kpi="ecrire"]');
+  if (neuve) neuve.onclick = () => ecrireRegleKpi();
+}
+
+/* Une règle, dans le panneau. `fait` : ce qui vient de lui arriver, en HTML ; `maj` : « corrigee » ou « neuve », pour
+   offrir la mise à jour des calculs. Une mesure se corrige avec sa requête, deux règles qui se contredisent se
+   départagent : pour cela, « Règles et cap ». */
+function ouvrirRegleKpi(id, fait = '', maj = '') {
+  const P = _panneauKpi;
+  const e = P && P.W && P.W.entrees.find((x) => x.id === id);
+  if (!e) { revenirAuChiffre(); return; }
+  const ici = !(e.mesure && e.mesure.requete) && !e.conflit && P.W.ecrire && e.decide !== null;
+  const { vue, bas } = montrerVueKpi(`${fait}
+    <div>${htmlSorteRegle(e, P.W)}<h2 class="pk-titre">${escHtml(cvTitre(e))}</h2></div>
+    <div class="pk-texte">${htmlTexteRegle(e.texte)}</div>${htmlMesure(e)}
+    ${htmlPiedRegle(e)}${e.conflit ? `<p>Une autre règle dit le contraire.${P.W.ecrire && vueActive('doctrine')
+    ? ' Choisissez laquelle garder dans « Règles et cap ».' : ''}</p>` : ''}
+    ${htmlChiffresConcernes(e, htmlMiseAJour(e, maj))}`, [
+    ici ? `<button type="button" class="btn" data-kpi="modifier">${e.decide ? 'Modifier' : 'Proposer une correction'}</button>` : '',
+    vueActive('doctrine') ? '<button type="button" class="pk-lien" data-kpi="cerveau">Voir dans Règles et cap</button>' : ''].join(''));
+  $('#kpi-retour').onclick = () => revenirAuChiffre($(`#bloc-regles [data-regle="${id}"]`));
+  const agir = (quoi, faire) => { const b = (bas || vue).querySelector(`[data-kpi="${quoi}"]`); if (b) b.onclick = faire; };
+  agir('modifier', () => modifierRegleKpi(e));
+  agir('cerveau', () => voirDansLeCerveau(e.id));
+  brancherMiseAJour(vue, e, maj);
+  brancherDemandePartie(vue);
+  poserValeursCourtes(vue);
+}
+
+// « Règles et cap », sur cette règle : la page ouverte la montre, sinon elle s'ouvre dessus.
+function voirDansLeCerveau(id) {
+  fermerFenetreKpi(false);
+  if (currentTab === 'doctrine' && CV.W && CV.W.entrees.some((x) => x.id === id) && document.querySelector('.cv')) {
+    CV_GESTES.voir(id);
+    return;
+  }
+  _regleAttendue = id;
+  allerVers('doctrine');
+}
+
+/* Corriger une règle ne change aucun calcul : la page le dit, et la demande part en un clic, avec le nom de la règle
+   et ceux des chiffres. */
+function htmlMiseAJour(e, maj) {
+  if (!maj || !demandesServies()) return '';
+  const plusieurs = vueTableau(e.chiffres).length > 1;
+  const [leur, demandez] = plusieurs ? ['Leur calcul', 'demandez leur mise à jour'] : ['Son calcul', 'demandez sa mise à jour'];
+  return `<div class="pk-maj"><p>${leur} n’a pas changé. ${maj === 'neuve' ? `S’il ne suit pas cette règle, ${demandez}.`
+    : `Si la règle a changé de sens, ${demandez}.`}</p>
+      <button type="button" class="btn solid" data-kpi="maj">Demander la mise à jour</button>
+      <p class="form-msg" role="status" aria-live="polite"></p></div>`;
+}
+
+function brancherMiseAJour(vue, e, maj) {
+  const b = vue.querySelector('[data-kpi="maj"]');
+  if (!b) return;
+  const P = _panneauKpi;
+  const noms = vueTableau(e.chiffres).filter(kpiParCle).map((c) => `« ${titreOrdre(c)} »`);
+  b.onclick = async () => {
+    b.disabled = true;
+    const d = await deposerDemande({ sujet: P.cle }, `${maj === 'neuve' ? 'Nouvelle règle' : 'Règle corrigée'} : « ${cvTitre(e)} ». `
+      + `Vérifiez que le calcul la suit, et mettez-le à jour si besoin : ${noms.join(', ')}.`);
+    b.disabled = false;
+    if (d === null) return;
+    const boite = b.closest('.pk-maj');
+    if (typeof d === 'string') { direMessage(boite.querySelector('.form-msg'), d); rendreLeFocus(b); return; }
+    if (!boite.parentNode) return;
+    boite.outerHTML = htmlDemandePartie(d);
+    brancherDemandePartie(vue);
+    rendreLeFocus(vue.querySelector('[data-demande]'));
+  };
+}
+
+/* Un formulaire de règle dans le panneau. `garde` : la clé de son texte commencé (`_textesKpi`), qui survit à la
+   fermeture. `envoyer(B)` : ce qu'il fait des champs ; il rend la phrase du refus, ou ''. */
+function formRegleKpi(garde, B, { titre, rangs, max, aide, bouton, annuler, envoyer }) {
+  const { vue, bas } = montrerVueKpi(`<form id="kpi-form" class="pk-form" autocomplete="off">
+      <h2>${titre}</h2>
+      <label>Titre<input type="text" name="titre" maxlength="190" required placeholder="L’essentiel en une ligne" value="${
+  escHtml(B.titre)}"></label>
+      <label>La règle<textarea name="texte" rows="${rangs}" maxlength="${max}" required placeholder="Comme vous l’expliqueriez à un collègue">${
+  escHtml(B.texte)}</textarea></label>
+      <p class="pk-doux">${aide}</p>
+      <p class="form-msg" role="status" aria-live="polite"></p></form>`,
+  `<button type="submit" form="kpi-form" class="btn solid">${bouton}</button>
+      <button type="button" class="btn" data-kpi="annuler">Annuler</button>`);
+  const form = vue.querySelector('form');
+  const part = bas.querySelector('[type="submit"]');
+  form.oninput = () => _textesKpi.set(garde, { titre: texteDuChamp(form, 'titre'), texte: texteDuChamp(form, 'texte') });
+  bas.querySelector('[data-kpi="annuler"]').onclick = () => { _textesKpi.delete(garde); annuler(); };
+  form.onsubmit = async (ev) => {
+    if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+    if (part.disabled) return;
+    const lus = { titre: texteDuChamp(form, 'titre').trim(), texte: texteDuChamp(form, 'texte').trim() };
+    const msg = form.querySelector('.form-msg');
+    if (!lus.titre || !lus.texte) { direMessage(msg, 'Écrivez un titre et la règle.'); return; }
+    _textesKpi.set(garde, lus);
+    part.disabled = true;
+    direMessage(msg, '');
+    const refus = await envoyer(lus);
+    part.disabled = false;
+    if (refus && form.parentNode) { direMessage(msg, refus); rendreLeFocus(part); }
+  };
+}
+
+function modifierRegleKpi(e) {
+  const P = _panneauKpi;
+  const garde = `regle:${e.id}`;
+  formRegleKpi(garde, _textesKpi.get(garde) || { titre: cvTitre(e), texte: e.texte }, {
+    titre: e.decide ? 'Modifier la règle' : 'Proposer une correction', rangs: 11, max: e.genre === 'cadre' ? 20000 : 8000,
+    bouton: e.decide ? 'Enregistrer' : 'Proposer',
+    aide: e.decide ? 'Votre IA suivra ce texte dès que vous l’enregistrez. Le calcul des chiffres, lui, ne change pas.'
+      : `Un responsable lira votre version, puis ${cvContredit(e) ? 'gardera la bonne' : 'décidera'}. D’ici là, la règle ne change pas.`,
+    annuler: () => ouvrirRegleKpi(e.id),
+    envoyer: async (B) => {
+      const corps = cvCorps(e, 'remplace', B);
+      const r = await envoyerVersion(corps);
+      if (_panneauKpi !== P) { if (r.ok) _textesKpi.delete(garde); return ''; }
+      if (r.ok) { await regleEnregistree(P, garde, r, e, corps, 'corrigee'); return ''; }
+      if (!/^(remplace|relation) :/.test(vueTexte(r.message))) return `${majuscule(vueTexte(r.message)).replace(/\.$/, '')}.`;
+      // Quelqu'un l'a changée entre-temps : le texte commencé suit sa nouvelle version, qui se lit d'abord.
+      await poserReglesKpi(P.cle);
+      if (_panneauKpi !== P) return '';
+      const la = P.W && P.W.entrees.find((x) => x.ancre === e.ancre);
+      if (!la) return 'Cette règle vient d’être retirée.';
+      _textesKpi.delete(garde);
+      _textesKpi.set(`regle:${la.id}`, B);
+      ouvrirRegleKpi(la.id, '<p class="vue-alerte">Cette règle vient de changer. Votre texte est gardé : relisez-la, puis cliquez '
+        + `sur « ${la.decide ? 'Modifier' : 'Proposer une correction'} ».</p>`);
+      return '';
+    } });
+}
+
+/* Une règle écrite depuis un chiffre le nomme en dernière ligne : c'est ce qui la fait paraître sous lui
+   (`liens_core`), quel que soit le reste du texte. */
+function ecrireRegleKpi() {
+  const P = _panneauKpi;
+  const garde = `neuve:${P.cle}`;
+  const nom = titreOrdre(P.cle);
+  const ligne = `Chiffre concerné : ${/\p{L}/u.test(nom) ? nom : `\`${P.cle}\``}.`;
+  formRegleKpi(garde, _textesKpi.get(garde) || { titre: '', texte: '' }, { titre: 'Nouvelle règle', rangs: 7, max: 7800,
+    bouton: 'Ajouter', aide: `Une fois en vigueur, elle s’affichera sous « ${escHtml(nom)} », et tout le monde la lira.`,
+    annuler: () => revenirAuChiffre($('#bloc-regles [data-kpi="ecrire"]')),
+    envoyer: async (B) => {
+      const corps = cvCorpsNeuf({ genre: 'regle', titre: B.titre, domaine: '',
+        texte: B.texte.includes(ligne) ? B.texte : `${B.texte}\n\n${ligne}` }, P.W);
+      const r = await envoyerVersion(corps);
+      if (_panneauKpi !== P) { if (r.ok) _textesKpi.delete(garde); return ''; }
+      if (r.ok) { await regleEnregistree(P, garde, r, null, corps, 'neuve'); return ''; }
+      return r.conflit ? 'Une règle porte déjà ce titre. Changez-le.' : `${majuscule(vueTexte(r.message)).replace(/\.$/, '')}.`;
+    } });
+}
+
+/* La règle est partie. En vigueur, elle se relit telle que le serveur la rend ; proposée, elle attend une décision, et
+   l'ancienne reste. Son texte peut ne plus nommer ce chiffre : elle se montre quand même, une dernière fois. */
+async function regleEnregistree(P, garde, r, avant, corps, maj) {
+  _textesKpi.delete(garde);
+  if (r.etat !== 'validee') {
+    const fait = `<div class="pk-fait" role="status">${iconeVue('coche')}<div>Proposée : ${escHtml(quiDecideVue(r))} décidera.${
+      r.demande !== null && demandesServies() ? ` <button type="button" class="pk-lien" data-demande="${r.demande}">Voir ma demande</button>` : ''}</div></div>`;
+    if (avant) ouvrirRegleKpi(avant.id, fait);
+    else { montrerVueKpi(fait, ''); brancherDemandePartie($('#kpi-vue')); }
+    return;
+  }
+  await poserReglesKpi(P.cle);
+  if (_panneauKpi !== P) return;
+  if (P.W && !P.W.entrees.some((x) => x.id === r.version)) {
+    P.W.entrees.push(lireEntree(Object.assign({}, avant, corps, { id: r.version, porte: 'web', decide: true, conflit: false,
+      auteur: vueObjet(META.compte).email, cree_le: new Date().toISOString() })));
+  }
+  ouvrirRegleKpi(r.version, `<div class="pk-fait" role="status">${iconeVue('coche')}<div>Règle enregistrée. Votre IA la suit déjà.</div></div>`, maj);
+  // Le cerveau, s'il est à l'écran, montre la règle telle qu'elle est maintenant.
+  if (document.querySelector('.cv')) rafraichirDoctrine();
 }
 
 /* ═══ VOS RÈGLES — celles que vous gardez pour vous ═════════════════════
@@ -1780,7 +2855,7 @@ function htmlRegleGardee(d) {
   const gestes = [['proposer', 'Proposer à tous', ''], ['reprendre', 'Modifier', ' second'], ['retirer', 'Retirer', ' second']];
   return `<li class="dv-entree">
       <div class="dv-entree-tete">${natureVue(d.nature)}<b class="dv-entree-titre">${escHtml(titre)}</b></div>
-      ${d.texte.trim() ? `<details class="dv-mesure"><summary>Le texte</summary><div class="md">${rendreMarkdown(d.texte)}</div></details>`
+      ${d.texte.trim() ? `<details class="dv-mesure"><summary>Le texte</summary>${htmlTexteRegle(d.texte)}</details>`
     : ''}${htmlMesure(d)}
       <p class="dv-entree-pied"><span>demande n° ${d.id}</span>${d.groupe ? `<span>domaine ${escHtml(d.groupe)}</span>` : ''}${
   d.ancre ? `<span><code>${escHtml(d.ancre)}</code></span>` : ''}</p>
@@ -1789,7 +2864,7 @@ function htmlRegleGardee(d) {
     </li>`;
 }
 
-/* La section, entre le cadre et la doctrine vivante. Rien gardé, rien
+/* La section, sous le cerveau. Rien gardé, rien
    proposé, ou un serveur d'avant le circuit : rien de posé. `erreur` : la
    route n'a pas répondu — une ligne honnête, pas « aucune ». */
 function htmlVosRegles(C, W, erreur) {
@@ -1807,15 +2882,16 @@ function htmlVosRegles(C, W, erreur) {
         <button type="button" class="dv-lien" data-vers-demandes>Demandes</button>.</p>` : ''}`);
 }
 
+/* La page. `donnees.enPlace` : elle se relit sous les yeux du lecteur, le cerveau garde ce qu'il montrait. */
 function htmlDoctrine(V, donnees) {
   const D = vueObjet(donnees);
   const R = lireDoctrine(D.doctrine);
+  const W = R.vivante;
   const qui = deMarqueVue(V.marque);
   const entete = `<header class="vue-entete">
       <div><h1 class="vue-titre">Règles et cap</h1>
-        <p class="vue-chapo">Tout ce que votre IA sait ${qui ? escHtml(qui) : 'de l’entreprise'}.
-          Chacun peut proposer une modification ; le responsable du domaine tranche. Chaque changement est daté et
-          signé.</p></div>
+        <p class="vue-chapo">Tout ce que votre IA sait ${qui ? escHtml(qui) : 'de l’entreprise'}${W.servie && W.lisible && !D.erreur
+    ? `, une règle par point. Cliquez sur un point pour ${W.ecrire ? 'la lire ou la corriger' : 'la lire'}` : ''}.</p></div>
       ${V.demo === true ? `<div class="vue-avis">${badgeVue('exemple')}<span>En démonstration, ce qui est écrit ici
         vient de vos échanges avec votre IA et reste à confirmer. La méthode, elle, est déjà en place. La page se remplit pendant
         l’installation, puis au fil du travail.</span></div>` : ''}
@@ -1825,6 +2901,9 @@ function htmlDoctrine(V, donnees) {
     return `<div class="vue vue-doctrine">${entete}
       <p class="vue-alerte">Les règles de l’entreprise n’ont pas pu être lues : ${escHtml(D.erreur)}.</p></div>`;
   }
+  // Le vocabulaire et les pièges du fichier ne sont pas des sections du cadre : le cerveau ne les propose pas à écrire.
+  cvReprendre(W, R.sections.filter((s) => s.etat === 'a_remplir' && !['vocabulaire', 'pieges'].includes(s.role))
+    .map((s) => motVue(s.titre)).filter(Boolean), D.enPlace === true);
   const sections = R.sections.map((s, i) => {
     const corps = corpsDeSection(s);
     return `<section class="dv-section" id="${ancreSection(s, i)}">
@@ -1833,52 +2912,35 @@ function htmlDoctrine(V, donnees) {
       ${corps.trim() ? `<div class="md">${rendreSectionMd(corps)}</div>` : '<p class="vue-vide">Rien d’écrit pour l’instant.</p>'}
     </section>`;
   }).join('');
-  // Des sections en base : la page ne dit pas « vide » d'un fichier qui n'a plus à les porter.
-  const vide = R.sectionsEnBase ? '' : '<p class="vue-vide">Les règles de l’entreprise ne sont pas encore écrites.</p>';
+  // Le cerveau dit lui-même qu'il est vide ; sans lui, le fichier est la seule place.
+  const vide = R.sectionsEnBase || W.servie ? '' : '<p class="vue-vide">Les règles de l’entreprise ne sont pas encore écrites.</p>';
 
-  // Un journal vide sur un serveur qui sert la doctrine vivante : les
-  // décisions vivent en base, et la page n'envoie personne les écrire dans
-  // le fichier. Sans doctrine vivante, le fichier reste leur seule place.
-  const journalVide = R.vivante.servie
-    ? '<p class="vue-vide">Les décisions sont dans la doctrine vivante, ci-dessus. Chacune est datée et dit qui '
-      + 'a décidé : un rôle, jamais un nom.</p>'
-    : `<p class="vue-vide">Aucune décision pour l’instant. Toute décision qui change un chiffre, une définition
-      ou une convention s’écrit ici, avec sa date et le rôle de la personne qui a décidé, jamais son nom.</p>`;
-  const decisions = `<section class="dv-section" id="dv-decisions">
-    <header class="dv-tete"><h2>Les décisions · tout l’historique</h2></header>
+  // Les décisions que le fichier porte encore. Sans base, il est leur seule place : la page dit comment elles s'écrivent.
+  const decisions = R.journal.length || !W.servie ? `<section class="dv-section" id="dv-decisions">
+    <header class="dv-tete"><h2>${W.servie ? 'Les décisions du journal' : 'Les décisions · tout l’historique'}</h2></header>
     ${R.journal.length ? `<div class="md-table"><table class="dv-journal"><thead><tr><th>Date</th>
       <th>Avant → après</th><th>Raison</th><th>Décidé par</th><th>Effet sur les KPI validés</th></tr></thead>
       <tbody>${R.journal.map((l) => `<tr><td class="n">${escHtml(dateVue(l.date))}</td><td>${mdEnLigne(l.decision)}</td>
         <td>${mdEnLigne(l.raison)}</td><td>${mdEnLigne(l.autorite)}</td><td>${mdEnLigne(l.effet)}</td></tr>`).join('')}
       </tbody></table></div>
       <p class="vue-doux">Chaque décision a sa date d’effet : avant cette date, c’est l’ancienne règle qui compte.</p>`
-    : journalVide}
-  </section>`;
+    : `<p class="vue-vide">Aucune décision pour l’instant. Toute décision qui change un chiffre, une définition
+      ou une convention s’écrit ici, avec sa date et le rôle de la personne qui a décidé, jamais son nom.</p>`}
+  </section>` : '';
 
-  const methode = `<section class="dv-section" id="dv-methode">
-    <header class="dv-tete"><h2>La méthode · commune à toutes les entreprises</h2>
-      <div class="dv-etats">${badgeVue('deja')}</div></header>
-    <p class="vue-doux">Les règles que votre IA suit à chaque réponse. Naolytics les
-      maintient et les améliore à chaque version, pour toutes les entreprises.</p>
+  const methode = `<details class="dv-section dv-methode" id="dv-methode">
+    <summary><h2>La méthode, commune à toutes les entreprises</h2></summary>
+    <p class="vue-doux">Les règles que votre IA suit à chaque réponse. Elles se mettent à jour avec le cockpit.</p>
     ${R.lois.length ? `<ul class="vue-coches">${R.lois.map((l) =>
     `<li>${iconeVue('coche')}<span>${mdEnLigne(l)}</span></li>`).join('')}</ul>`
     : '<p class="vue-vide">Les règles de la méthode n’ont pas été trouvées.</p>'}
     ${R.familles.length ? `<div class="dv-familles"><span class="vue-sous-titre">${plurielVue(R.familles.length,
     'famille de pièges déjà connue', 'familles de pièges déjà connues')}</span>
       <div class="vue-puces">${R.familles.map((f) => puceVue('neutre', f.titre || f.cle)).join('')}</div></div>` : ''}
-  </section>`;
+  </details>`;
 
-  const vivante = htmlVivante(R.vivante, V.aujourdhui);
-  const vosRegles = htmlVosRegles(lireDemandes(D.demandes), R.vivante, D.erreurDemandes);
-  const ancres = R.sections.map((s, i) => [ancreSection(s, i), s.titre || 'Sans titre'])
-    .concat(vosRegles ? [['dv-circuit', 'Vos règles']] : [])
-    .concat(vivante ? [['dv-vivante', 'La doctrine vivante']] : [])
-    .concat([['dv-decisions', 'Les décisions'], ['dv-methode', 'La méthode']])
-    .map(([id, t]) => `<a href="#doctrine" data-ancre="${id}">${escHtml(t)}</a>`).join('');
-
-  return `<div class="vue vue-doctrine">${entete}
-    <nav class="vue-ancres" aria-label="Sections">${ancres}</nav>
-    <div class="dv-principal">${sections || vide}${vosRegles}${vivante}${decisions}${methode}</div>
+  return `<div class="vue vue-doctrine">${entete}${htmlCerveau()}
+    <div class="dv-principal">${htmlVosRegles(lireDemandes(D.demandes), W, D.erreurDemandes)}${sections || vide}${decisions}${methode}</div>
   </div>`;
 }
 
@@ -2075,7 +3137,7 @@ function phrasePortee(t, T) {
       let faire = 'prévenez le responsable de la BI';
       if (mandat && (t.domaine ? T.mandats.includes(t.domaine) : T.entreprise)) {
         faire = 'demandez à votre IA d’en composer un autre avec ses cartes, puis rendez-le officiel';
-      } else if (mandat && t.domaine) faire = 'prévenez le responsable de ce domaine ; s’il n’y en a pas, un superadmin le nomme (Administration › Groupes)';
+      } else if (mandat && t.domaine) faire = 'prévenez un responsable de ce domaine ; s’il n’y en a pas, un superadmin en nomme un (Administration › Groupes)';
       else if (T.entreprise) faire = 'demandez à votre IA quelle carte, et pourquoi';
       const aFaire = rejeu || mandat ? ` À faire : ${faire}.` : '';
       return `Officiel, mais suspendu : il n’engage plus. Pourquoi : ${raisonsSuspendu(t)}.${aFaire} Tout le monde `
@@ -2138,8 +3200,7 @@ function htmlEnteteTdb(titre, morceaux, note, gestes) {
 const ESPACE_NOTE = 'Mon espace réunit les cartes que vous épinglez. Dès qu’il en contient une, le cockpit '
   + 's’ouvre ici. '
   + 'Vous seul le voyez : pour le montrer, partagez-le comme tableau.';
-const ESPACE_NOTE_RANGER = 'Rangez-les dans l’ordre que vous voulez : glissez une carte par sa poignée, ou passez '
-  + 'par son menu ⋯.';
+const ESPACE_NOTE_RANGER = 'Rangez-les dans l’ordre que vous voulez : glissez une carte par sa poignée.';
 
 // Mon espace sans carte : il DIT comment en ajouter une.
 function htmlEspaceVide(masquees) {
@@ -2147,12 +3208,12 @@ function htmlEspaceVide(masquees) {
       <h2>${masquees ? 'Vous n’avez plus accès aux cartes de Mon espace' : 'Mon espace est vide'}</h2>
       <p>Épinglez les cartes que vous regardez chaque jour :</p>
       <ul class="tdb-comment">
-        <li>dans un onglet, ouvrez le menu <b>⋯</b> d’une carte, puis <b>Ajouter à Mon espace</b> ;</li>
-        <li>depuis <b>Trouver un chiffre</b><span class="raccourci-clavier"> (⌘K)</span>, ouvrez une carte : elle a le
+        <li>dans un onglet, cliquez sur un chiffre ou sur le titre d’une carte, puis sur <b>Ajouter à Mon espace</b> ;</li>
+        <li>avec <b>Trouver un chiffre</b><span class="raccourci-clavier"> (⌘K)</span>, ouvrez un chiffre : il a le
           même bouton.</li>
       </ul>
-      <p class="vue-doux">Chaque carte s’ajoute à la fin. Rangez-les ensuite comme vous voulez, avec leur poignée ou leur
-        menu ⋯. Le cockpit s’ouvrira sur elles.</p>
+      <p class="vue-doux">Chaque carte s’ajoute à la fin. Rangez-les ensuite comme vous voulez, avec leur poignée. Le cockpit
+        s’ouvrira sur elles.</p>
     </section>`;
 }
 
@@ -2295,8 +3356,8 @@ function htmlFormOfficiel(t, T) {
       + 'vous ne pouvez pas savoir si '
       + `${t.masquees === 1 ? 'elle est validée' : 'elles sont validées'}.`);
   }
-  // Où se valide une carte : un KPI en SQL, par son menu ; un KPI du dépôt, dans calibration.json.
-  const ou = (c) => (!entreprise ? '' : c.startsWith('sql_') ? ' : ouvrez son menu ⋯, puis « Valider ce chiffre »'
+  // Où se valide une carte : un KPI en SQL, dans son panneau ; un KPI du dépôt, dans calibration.json.
+  const ou = (c) => (!entreprise ? '' : c.startsWith('sql_') ? ' : cliquez sur son titre, puis sur « Valider ce chiffre »'
     : ' : elle est écrite dans le code, voyez avec la personne qui maintient l’installation');
   const bloque = raisons.length > 0;
   return `<form class="dv-form tdb-form">
@@ -2400,11 +3461,12 @@ async function lireDoctrineEtDemandes() {
 function rendreDoctrine(board, opts) {
   let R = null;
   let C = null;
+  const versUneRegle = _regleAttendue !== null;
   return afficherVue(board, 'doctrine', [lireDoctrineEtDemandes], (V, [doc]) => {
     R = lireDoctrine(doc.data);
     C = lireDemandes(doc.demandes);
     return htmlDoctrine(V, { doctrine: doc.data, erreur: doc.erreur, demandes: doc.demandes,
-      erreurDemandes: doc.erreurDemandes });
+      erreurDemandes: doc.erreurDemandes, enPlace: !!opts && opts.enPlace === true });
   }, opts).then((pose) => {
     if (!pose || !R) return;
     /* Les gestes d'une règle gardée pour soi (`data-geste="<geste>:<numéro>"`) :
@@ -2420,21 +3482,14 @@ function rendreDoctrine(board, opts) {
       };
     });
     board.querySelectorAll('[data-vers-demandes]').forEach((b) => { b.onclick = () => ouvrirDemande(0); });
-    board.querySelectorAll('[data-ecrire]').forEach((b) => {
-      b.onclick = () => ouvrirEcriture(b.getAttribute('data-ecrire'), R.vivante);
-    });
-    // « Modifier » une section du cadre (seules ses entrées portent le bouton) :
-    // la fenêtre, sur ce que la page en a lu.
-    board.querySelectorAll('[data-modifier]').forEach((b) => {
-      b.onclick = () => {
-        const id = vueEntier(b.getAttribute('data-modifier'));
-        const e = R.vivante.entrees.find((x) => x.id === id);
-        return e ? ouvrirEcriture('cadre', R.vivante, null, e) : null;
-      };
-    });
-    board.querySelectorAll('[data-historique]').forEach((b) => {
-      b.onclick = () => ouvrirHistorique(b.getAttribute('data-historique'));
-    });
+    const cerveau = board.querySelector('.cv');
+    if (!cerveau) return;
+    brancherCerveau(cerveau);
+    // Venu d'un chiffre lire une règle : l'attention va au panneau, sous l'image d'un téléphone.
+    if (versUneRegle) { cvMontrer(true); return; }
+    poserValeursCourtes(cerveau);
+    // Relue sous les yeux du lecteur, la page a perdu le focus : il revient au panneau, sans la faire défiler.
+    if (opts && opts.enPlace === true && focusPerdu()) cerveau.querySelector('.cv-titre').focus({ preventScroll: true });
   });
 }
 
@@ -2447,7 +3502,7 @@ function brancherGestes(board, t, T) {
 
 /* Mon espace et un tableau : l'en-tête depuis /api/tableaux (une réponse
    tardive ne s'écrit pas : afficherVue), puis les cartes par le mécanisme
-   des onglets. La liste relue fait foi pour la barre. `opts.enPlace` : la
+   des onglets. La liste relue fait foi pour le menu. `opts.enPlace` : la
    page reste jusqu'à la réponse (après un geste). */
 function rendreEspace(board, opts) {
   let T = null;
@@ -2642,10 +3697,10 @@ function etincelle(valeurs, opts) {
 }
 
 /* ── La jauge ─────────────────────────────────────────────────────────────
-   Le chiffre (gardé en `.big`/`.unit`/`.delta`/`.subtitle` : la remontée du
-   delta et « Copier le chiffre » les lisent comme ceux d'un scalaire), son
-   étincelle, sa pastille d'état, et une piste remplie jusqu'à la valeur
-   avec un repère à l'objectif. Les bornes de la piste viennent du payload
+   Le chiffre et ce qui se lit dessous (les pièces d'un scalaire :
+   `.big`/`.unit`, puis sousLeChiffreHtml — « Copier le chiffre » les lit
+   pareil), son étincelle, sa pastille d'état, et une piste remplie jusqu'à
+   la valeur avec un repère à l'objectif. Les bornes de la piste viennent du payload
    (`echelle`) ou se déduisent de la valeur et de l'objectif. */
 function jaugeHtml(d) {
   const val = nombreCarte(d.value);
@@ -2676,26 +3731,22 @@ function jaugeHtml(d) {
 
 function renderJauge(el, d, key, grand = false) {
   if (carteSansRendu(el, d)) return;
-  let delta = '';
-  const dp = nombreCarte(d.delta_pct);
-  if (dp !== null) {
-    const bon = (dp >= 0) === ((d.good_direction || 'up') === 'up');
-    delta = `<span class="delta ${bon ? 'good' : 'bad'}">${dp > 0 ? '+' : ''}${fmt(dp)} %</span>`;
-  }
+  const evolution = evolutionHtml({ ...d, delta_pct: nombreCarte(d.delta_pct) });
   const valeur = d.valeur_txt !== undefined && d.valeur_txt !== null
-    ? texteCarte(d.valeur_txt) : texteCarte(fmtValeur(nombreCarte(d.value), d.format, d.decimales));
+    ? d.valeur_txt : fmtValeur(nombreCarte(d.value), d.format, d.decimales);
   const etat = d.etat || jugerRepere(d.value, d.repere);
   const pastille = d.etat_txt ? pastilleEtat(etat || 'neutre', d.etat_txt)
     : (d.repere && etat ? pastilleEtat(etat, texteRepere(d.repere)) : '');
   el.innerHTML = `<div class="rendu-tuile"${grand ? ' data-grand' : ''}>
       <div class="rendu-tuile-haut">
-        <div class="big">${valeur}<span class="unit">${texteCarte(d.unit)}</span>${delta}</div>
+        <div class="big" style="--large:${largeurDuChiffre(valeur)}">${texteCarte(valeur)}<span class="unit">${
+    texteCarte(d.unit)}</span></div>
         ${etincelle(d.serie, { objectif: d.objectif, etat: etat || 'neutre', largeur: grand ? 180 : 96,
     hauteur: grand ? 48 : 32 })}
       </div>
       ${pastille}
       ${jaugeHtml(d)}
-      ${d.subtitle ? `<div class="subtitle">${texteCarte(d.subtitle)}</div>` : ''}
+      ${sousLeChiffreHtml(d, evolution, texteCarte)}
     </div>${noteCarte(d)}`;
 }
 
@@ -2822,7 +3873,7 @@ function renderClassement(el, d) {
    le compte, la cascade, mois par mois. Tout se DÉCLARE dans la charge :
    l'ordre des lignes, leurs groupes et sous-totaux, la cascade, les mots.
    L'état d'une carte (scénario, vue) se garde par élément : deux comptes
-   d'un onglet, la carte et sa fenêtre dépliée ne se commandent pas l'un
+   d'un onglet, la carte et son panneau ne se commandent pas l'un
    l'autre ; un changement de période le garde. */
 const ETATS_DES_COMPTES = new WeakMap();
 const LIBELLES_DU_COMPTE = {
@@ -3065,8 +4116,8 @@ function renderCompteResultat(el, d, key, grand = false) {
     el.innerHTML = videCarte(d, 'Aucun mois à montrer.') + noteCarte(d);
     return;
   }
-  // L'état gardé ne vaut que pour la même carte : la fenêtre dépliée
-  // réutilise son corps d'un KPI à l'autre.
+  // L'état gardé ne vaut que pour la même carte : le panneau réutilise son
+  // corps d'un KPI à l'autre.
   const lu = ETATS_DES_COMPTES.get(el);
   const garde = lu && lu.key === key ? lu : {};
   const etat = { scenario: garde.scenario !== undefined ? garde.scenario : d.scenario_defaut,
@@ -3092,8 +4143,8 @@ function renderCompteResultat(el, d, key, grand = false) {
   };
   /* Une charge mensuelle suit la période : la carte se redessine, sans
      requête — tant qu'elle est encore là : un autre rendu posé depuis dans
-     le même élément (la fenêtre dépliée passée à un autre KPI) ne se fait
-     pas écraser. */
+     le même élément (le panneau passé à un autre KPI) ne se fait pas
+     écraser. */
   if (d.periode === true && typeof periodeAbonner === 'function') {
     periodeAbonner(el, () => {
       if (String(el.innerHTML).indexOf('rendu-cr-tete') >= 0) renderCompteResultat(el, d, key, grand);
@@ -3102,8 +4153,8 @@ function renderCompteResultat(el, d, key, grand = false) {
 }
 
 /* L'enregistrement, avec la largeur de chaque type. `depliee: 'rendu'` :
-   une carte qui porte sa valeur canonique (`value`) sans s'y réduire se
-   déplie en entier. Une instance qui garde un type du même nom (chargé
+   une carte qui porte sa valeur canonique (`value`) sans s'y réduire
+   s'ouvre en entier. Une instance qui garde un type du même nom (chargé
    après) le remplace : c'est voulu, le temps de sa migration. */
 registerCard('jauge', renderJauge, { largeur: 3 });
 registerCard('cascade', renderCascade, { largeur: 6, depliee: 'rendu' });
@@ -3249,7 +4300,7 @@ function renderMensuel(el, d, key) {
   };
   /* Le libellé du TOTAL dit ce qu'il somme. La période peut déborder les
      mois du tableau — un historique plus court qu'elle (« Depuis le début de
-     l'activité », « Personnalisé »), une année ou un exercice en partie à
+     l'activité », « Choisir les mois »), une année ou un exercice en partie à
      venir : le total nomme alors ses mois, sur ceux de la période (« Total
      sur 8 des 12 mois (…) ») — « Total de la période » mentirait. */
   const libelle = typeof d.total === 'string' && d.total ? d.total : null;

@@ -463,17 +463,17 @@ _table_absente = db_core.table_absente
 def ensure_schema(conn_factory, meta_db=None, dialect="mysql"):
     noms = {n: _t(n, meta_db, dialect) for n in ("comptes", "jetons", "acces_log")}
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(**noms))
+        db_core.creer_table(conn_factory, stmt.format(**noms))
     for stmt in DDL_LIENS[dialect]:
-        _exec(conn_factory, stmt.format(t=_t("comptes_liens", meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t("comptes_liens", meta_db, dialect)))
     for stmt in DDL_IDENTITE[dialect]:
-        _exec(conn_factory, stmt.format(t=_t("comptes_identite", meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t("comptes_identite", meta_db, dialect)))
     for stmt in DDL_OUVERTURE[dialect]:
-        _exec(conn_factory, stmt.format(t=_t("comptes_ouverture", meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t("comptes_ouverture", meta_db, dialect)))
     for stmt in DDL_TECHNIQUE[dialect]:
-        _exec(conn_factory, stmt.format(t=_t("comptes_technique", meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t("comptes_technique", meta_db, dialect)))
     for stmt in DDL_BI[dialect]:
-        _exec(conn_factory, stmt.format(t=_t("comptes_bi", meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t("comptes_bi", meta_db, dialect)))
 
 
 def _dt(v):

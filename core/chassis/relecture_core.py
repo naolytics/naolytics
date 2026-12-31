@@ -17,10 +17,10 @@ précision, refuser restent les gestes d'une personne (`circuit_core.decider`).
 Qui lit quoi. L'avis, son compte et sa date se lisent de ceux qui décident
 de la demande ; ses MOTIFS, du seul compte qui les a rangés (`sienne`) :
 ils citent les règles que lit SON profil, qu'un autre compte du même
-ressort ne lit pas forcément. Le motif d'un refus ou d'un renvoi, lui,
-part à l'AUTEUR de la demande : la fiche marque chaque règle que le profil
-de l'auteur ne lit pas (`hors_vue_auteur`), pour que ce motif ne la cite
-pas.
+ressort ne lit pas forcément. Le motif d'un refus ou d'un renvoi, lui, se
+lit de l'AUTEUR de la demande et des autres comptes qui en décident : la
+fiche marque chaque règle que l'un d'eux ne lit pas (`a_taire`), pour que ce
+motif ne la cite pas.
 
 `fiche` rend ce qu'il faut pour relire : la demande, les règles qu'elle
 vise ou complète, en entier, ce que les contrôles ont constaté (ses
@@ -31,7 +31,7 @@ pas, ou n'a pas nommées : les valider côte à côte sans les avoir vues
 mettrait deux règles en vigueur sur le même sujet. Qui relit est qui
 décide : la fiche ne montre rien que son profil ne lise (`lisible`,
 `visible` : les juges de la porte, sous SON profil) — et dit, de ce
-qu'elle montre, ce que l'auteur de la demande ne lit pas.
+qu'elle montre, ce qui ne se cite pas dans la réponse.
 
 Un avis se rend SUR UNE FICHE LUE : la fiche porte un `repere` — le
 périmètre de la demande et les numéros des règles en vigueur sur son sujet
@@ -61,8 +61,8 @@ MOTIFS_MAX = 2000
 # Au-delà, un compte ne relit plus cette demande : un agent en boucle ne remplit pas la
 # table, et ne prend la relecture d'aucun autre compte qui en décide.
 RELECTURES_MAX = 20
-# Ce qu'une règle porte dans la fiche quand le profil de l'AUTEUR de la demande ne la lit pas.
-HORS_VUE_AUTEUR = "son auteur ne la lit pas"
+# Ce qu'une règle porte dans la fiche quand l'un de ceux qui liront la réponse ne la lit pas.
+A_TAIRE = "à ne pas citer"
 
 DDL = {
     "mysql": [
@@ -133,9 +133,10 @@ TON_AVIS = (
     "fiche : il dit sur quoi porte ton avis. Montre ensuite à la personne la demande, les autres "
     "règles en vigueur sur son sujet et ton avis. C'est elle qui l'accepte, la refuse ou demande "
     "une précision : ton avis ne décide de rien, et ne l'empêche de rien. Seul ton compte voit tes "
-    "motifs. La raison d'un refus, ou la question, part à l'auteur de la demande : ne recopie pas "
-    "ton avis. D'une règle marquée « "
-    + HORS_VUE_AUTEUR + " », ne cite ni le numéro, ni le titre, ni ce qu'elle dit.")
+    "motifs. La raison d'un refus, ou la question, se lit de l'auteur de la demande et de tous "
+    "ceux qui en décident : ne recopie pas ton avis. D'une règle marquée « " + A_TAIRE + " », que "
+    "l'un d'eux ne lit pas, ou absente de cette fiche, ce texte ne donne ni le numéro, ni le "
+    "titre, ni ce qu'elle dit.")
 # Les deux refus de `avant_de_valider`, dits à qui valide hors de la main de la personne.
 SANS_RELECTURE = (
     "relecture : ton compte n'a pas relu la demande n° %d — à faire : doctrine_relire(%d) donne ce "
@@ -163,7 +164,7 @@ def _t(meta_db=None, dialect="mysql"):
 def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     """Crée la table si elle manque — seul `relire` l'appelle."""
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(t=_t(meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t(meta_db, dialect)))
 
 
 def _lire(conn_factory, sql, params=None):
@@ -316,22 +317,30 @@ def avant_de_valider(conn_factory, did, compte, *, lisible=None, visible=None, m
     return None, vue
 
 
-def _hors_vue_de_l_auteur(conn_factory, d, versions, juge_de, meta_db, dialect):
-    """Parmi `versions` — des règles que lit le compte qui DÉCIDE —, les
-    numéros de celles que le profil de l'AUTEUR de la demande `d` ne lit
-    pas. `juge_de(compte) -> visible` : le juge du profil d'un compte, relu
-    en base (None : rien ne se marque — la ligne de commande, les tests du
-    moteur). Échec FERMÉ : un auteur dont le compte est fermé, ou dont les
-    droits ne se mesurent pas, ne lit rien — tout se marque."""
+def _a_taire(conn_factory, d, par_id, versions, juge_de, meta_db, dialect):
+    """Parmi `versions` — des règles que lit le compte qui DÉCIDE, n°
+    `par_id` —, les numéros de celles que l'un des lecteurs de sa réponse ne
+    lit pas : l'AUTEUR de la demande `d`, ou un autre compte qui en décide
+    et la lit. `juge_de(compte) -> visible` : le juge du profil d'un compte,
+    relu en base (None : rien ne se marque — la ligne de commande, les tests
+    du moteur). Échec FERMÉ : un auteur dont le compte est fermé, ou des
+    droits qui ne se mesurent pas, et tout se marque."""
     ids = {int(v["id"]) for v in versions}
     if juge_de is None or not ids:
         return set()
+    carte = circuit_core._carte(conn_factory, meta_db, dialect)
+    autres = circuit_core._decideurs(carte, d["groupe"])["ids"] - {par_id}
+    la_demande = {"id": None, "sources": circuit_core.a_lire(d)}
     try:
-        auteur = circuit_core._auteur_actif(conn_factory, d, meta_db, dialect)
-        lues = {int(v["id"]) for v in doctrine_core._visibles(versions, juge_de(auteur))}
+        juges = [juge_de(circuit_core._auteur_actif(conn_factory, d, meta_db, dialect))]
+        for profil in {carte["profils"].get(i) for i in autres}:
+            voit = juge_de({"profil": profil})
+            if doctrine_core._visibles([la_demande], voit):     # il la lit : il lira la réponse
+                juges.append(voit)
+        lues = [{int(v["id"]) for v in doctrine_core._visibles(versions, j)} for j in juges]
     except (ValueError, doctrine_core.DroitsNonMesurables):
         return ids
-    return ids - lues
+    return ids - set.intersection(*lues)
 
 
 def _a_relire(conn_factory, did, compte, lisible, meta_db, dialect):
@@ -347,7 +356,7 @@ def _a_relire(conn_factory, did, compte, lisible, meta_db, dialect):
     return d, par_id, par
 
 
-def fiche(conn_factory, did, compte, *, lisible=None, visible=None, visible_auteur=None,
+def fiche(conn_factory, did, compte, *, lisible=None, visible=None, juge_de=None,
           meta_db=None, dialect="mysql"):
     """Ce qu'il faut pour relire la demande n° `did`, pour le compte qui en
     DÉCIDE → `{"demande", "visees", "plus_en_vigueur", "autres",
@@ -371,10 +380,10 @@ def fiche(conn_factory, did, compte, *, lisible=None, visible=None, visible_aute
     - `repere` : ce que l'avis devra rendre (`repere`).
 
     Chaque règle rendue — visée, autre, ou doublon de la demande — porte
-    `hors_vue_auteur` : vrai quand le profil de l'AUTEUR de la demande ne
-    la lit pas (`_hors_vue_de_l_auteur` ; `visible_auteur(compte) ->
-    visible`, le juge du profil d'un compte — None : rien ne se marque). Le
-    motif d'un refus ou d'un renvoi part à l'auteur : il ne la cite pas.
+    `a_taire` : vrai quand l'un de ceux qui liront la réponse ne la lit pas
+    (`_a_taire` ; `juge_de(compte) -> visible`, le juge du profil d'un
+    compte — None : rien ne se marque). Le motif d'un refus ou d'un renvoi
+    ne la cite pas.
 
     `lisible(demande) -> bool` et `visible` : les juges de la porte, sous
     le profil de CE compte (None : tout — les tests du moteur). `PasLeSien`
@@ -395,13 +404,13 @@ def fiche(conn_factory, did, compte, *, lisible=None, visible=None, visible_aute
         meta_db, dialect)
     en_vigueur = {v["id"] for v in visees}
     circuit_core.avec_perimetres(conn_factory, visees + autres, meta_db, dialect)
-    # Ce que l'auteur de la demande ne lit pas, parmi ce que la fiche montre.
+    # Ce qui ne se cite pas dans la réponse, parmi ce que la fiche montre.
     doubles = {x.get("id") for x in d["doublons"]}
-    hors = _hors_vue_de_l_auteur(
-        conn_factory, d, visees + autres + [v for v in lues if v.get("id") in doubles],
-        visible_auteur, meta_db, dialect)
+    tues = _a_taire(
+        conn_factory, d, par_id, visees + autres + [v for v in lues if v.get("id") in doubles],
+        juge_de, meta_db, dialect)
     for v in visees + autres + d["doublons"]:
-        v["hors_vue_auteur"] = v.get("id") in hors
+        v["a_taire"] = v.get("id") in tues
     ph = _ph(dialect)
     deja = [_servie(r, par_id) for r in _lire(
         conn_factory, "SELECT * FROM %s WHERE `demande_id`=%s ORDER BY `id`"

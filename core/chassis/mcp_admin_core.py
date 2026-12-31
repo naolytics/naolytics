@@ -127,7 +127,7 @@ _table_absente = db_core.table_absente
 def ensure_schema(conn_factory, meta_db=None, dialect="mysql"):
     """La table des réglages, si elle manque — jamais ALTÉRÉE."""
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(t=_t("mcp_reglages", meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t("mcp_reglages", meta_db, dialect)))
 
 
 # ── les réglages ────────────────────────────────────────────────────────────

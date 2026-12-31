@@ -98,7 +98,7 @@ PRIX_MAX = 10000000
 # cockpit, le verdict du juge et le message du marqueur.
 RAISON_ABSENTE = "aucune clé enregistrée"
 RAISON_ILLISIBLE = "clé de licence illisible"
-RAISON_SIGNATURE = "signature de la clé invalide (clé de Naolytics inconnue)"
+RAISON_SIGNATURE = "signature de la clé invalide (signataire inconnu)"
 RAISON_INSTANCE = "clé d'une autre instance (%s)"
 RAISON_HORLOGE = "horloge du poste antérieure à l'émission de la clé"
 
@@ -666,11 +666,13 @@ def _jours_dits(n):
 
 def message(st, info=None, raison=None, maintenant=None):
     """Le message d'un statut, dans les mots que reprennent le cockpit, le
-    MCP, les CLI et le marqueur. Jamais la clé. Une clé d'abonnement dit où
-    il en est (`message_abonnement`) plutôt que sa période."""
+    MCP, les CLI et le marqueur. Jamais la clé, ni le nom du logiciel : tout
+    compte lit ces phrases, et seul un superadmin lit ce nom. Une clé
+    d'abonnement dit où il en est (`message_abonnement`) plutôt que sa
+    période."""
     if st == "revoked":
-        return ("licence révoquée par Naolytics : le cockpit, le MCP et les calculs sont "
-                "suspendus ; vos données restent accessibles")
+        return ("licence révoquée : le cockpit, le MCP et les calculs sont suspendus ; vos "
+                "données restent accessibles")
     if st in ("ok", "expiring", "expired") and isinstance(info, dict):
         abonnement = etat_abonnement(info.get("abonnement"), maintenant)
         if st == "ok" and abonnement is not None:

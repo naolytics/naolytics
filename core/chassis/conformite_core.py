@@ -136,7 +136,7 @@ _table_absente = db_core.table_absente
 
 def ensure_schema(conn_factory, meta_db=None, dialect="mysql"):
     for stmt in DDL_REPORTS[dialect]:
-        _exec(conn_factory, stmt.format(t=_table("conformite_reports", meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_table("conformite_reports", meta_db, dialect)))
 
 
 def _now_str():
@@ -934,7 +934,7 @@ def _lines(report):
                  "chacune contrôlée automatiquement.")
     p.append("Pièges de données déjà connus : "
              f"{_plural(report['traps_families'], 'famille', 'familles')} (la liste commune à "
-             "toutes les entreprises, mise à jour avec Naolytics). Ce nombre ne dit pas si elles "
+             "toutes les entreprises, mise à jour avec le cockpit). Ce nombre ne dit pas si elles "
              "ont servi, ni ce que l'installation a appris de votre métier.")
     out.append((SECTIONS[1], p))
 
@@ -946,9 +946,9 @@ def _lines(report):
     installed_version, latest_version = _core_version(core["version"]), _core_version(latest)
     comparable = installed_version is not None and latest_version is not None
     if comparable and latest_version > installed_version:
-        p.append(f"Version de Naolytics installée : {v} — version disponible : {latest}.")
+        p.append(f"Version installée : {v} — version disponible : {latest}.")
     else:
-        p.append(f"Version de Naolytics installée : {v}{' (à jour)' if comparable else ''}.")
+        p.append(f"Version installée : {v}{' (à jour)' if comparable else ''}.")
     p += _licence_lines(core, installed_version)
     p.append("Ce rapport porte sur les contrôles et les compteurs enregistrés ce mois-ci. Il ne "
              "vérifie pas toutes vos données, et ne prouve pas que tout votre métier a été "

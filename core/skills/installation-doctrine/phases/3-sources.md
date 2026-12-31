@@ -150,7 +150,7 @@ pour elle le jour où son accès arrive.
    l'écris qu'avec son oui — par le connecteur, sous son compte
    (`doctrine_ecrire`, avec le `partage` qu'elle a choisi) : « commune »,
    la règle est signée d'elle et en vigueur aussitôt — elle a installé,
-   c'est elle qui décide tant qu'aucun groupe n'a son responsable — ;
+   c'est elle qui décide tant qu'aucun groupe n'a de responsable — ;
    dans les deux cas, son Claude la lit dès la question suivante.
    Sans le connecteur,
    `.venv/bin/python -m core.doctrine_core ecrire --compte <son adresse>`,

@@ -105,14 +105,14 @@ const PERIMEES = new Set();
    qui lui appartient :
    · registerCard(type, fn, options) — le renderer d'un type de carte. fn
      reçoit (el, d, key, grand) ; `key` est la clé du GRAPHE (`kpi_…` dans
-     la carte dépliée, `pres_…` en présentation), pas celle du KPI. Le
+     le panneau, `pres_…` en présentation), pas celle du KPI. Le
      châssis n'échappe pas ce que fn pose : un texte lu en base y passe
      par `escHtml`.
      Prioritaire sur les types génériques intégrés, comme l'était la chaîne
      de dispatch d'origine (voir renderPar). `options` (facultatif) :
        largeur — 3 | 4 | 6 | 8 | 12 colonnes de la grille : la place que le
          type prend par défaut (poserCartes la pose en `data-largeur`) ;
-       depliee — 'rendu' : la carte dépliée rend le type en entier même
+       depliee — 'rendu' : le panneau du chiffre rend le type en entier même
          quand la charge porte une `value` (un compte, une cascade) ; sans
          elle, une charge à `value` monte en chiffre seul dans l'en-tête.
      Un ré-enregistrement sans options garde celles connues : une instance
@@ -176,7 +176,7 @@ let bootErrorHtml = (e) => `<div class="tab-note" style="grid-column: span 12">
 let MAIN_SYNC_KEY = null;
 
 /* ── LES VUES DU COCKPIT — des pages du châssis, pas des onglets ─────────
-   La barre montre l'entreprise : ses entrées sont celles de l'instance,
+   Le menu montre l'entreprise : ses entrées sont celles de l'instance,
    à l'image de son organisation. Le châssis n'y ajoute que « Règles et
    cap » (la doctrine de l'instance, lisible), « Demandes » et, dès qu'il porte
    une carte, « Mon espace ». Le serveur dit lesquelles existent (`/api/meta`
@@ -193,21 +193,21 @@ let MAIN_SYNC_KEY = null;
    « Mon espace » (`#espace`) : les cartes qu'un compte épingle, rendues
    comme celles d'un onglet (poserCartes, brancherCartes, chargerKpis). Le
    serveur l'annonce pour tout compte connecté (`vues.espace`) — le geste
-   d'épingler en a besoin, Mon espace vide compris ; la barre ne le montre
+   d'épingler en a besoin, Mon espace vide compris ; le menu ne le montre
    qu'une fois qu'il porte une carte (majEntreeEspace), et il devient alors
    la page d'arrivée (pageDeDepart).
 
    « Mon compte » (`#compte`, tout compte), « Données » (`#donnees`, qui fait
    évoluer la BI) et l'administration (`#admin`, un superadmin) sont des
-   pages HORS DE LA BARRE (`horsNav`) : le menu du
-   compte les ouvre, le rail ne les montre pas. L'administration
+   pages HORS DU MENU (`horsNav`) : le menu du compte les ouvre.
+   L'administration
    porte des onglets, « Données » une sous-page par table, « Demandes » une par
    demande (`onglets`) : ce qui est ouvert vit dans le hash, `#admin/<onglet>`,
    `#donnees/<table>`, `#demandes/<numéro>` (decouperHash). Leur rendu vit dans
    ce fichier (« MON COMPTE », « L'ADMINISTRATION », « LES DONNÉES »,
    « LES DEMANDES »). */
 const VUES_RESERVEES = [
-  { cle: 'espace', label: 'Mon espace', tete: true },
+  { cle: 'espace', label: 'Mon espace' },
   { cle: 'doctrine', label: 'Règles et cap' },
   { cle: 'demandes', label: 'Demandes', onglets: true },
   // Trois clés réservées sans page (`retiree`), jamais servies : un lien
@@ -333,7 +333,7 @@ function suivreLeHash() {
    est pas servi du tout.
 
    Un tableau s'ouvre sous `#tdb-<id>` — un préfixe distinct : `board` est
-   déjà un type de carte, `tableau` une vue de la carte dépliée. `/api/meta`
+   déjà un type de carte, `tableau` une vue du panneau d'un chiffre. `/api/meta`
    en donne la liste (`tableaux` : id, titre, portée, et `engage` d'un
    officiel) et les cartes de Mon espace (`espace.cartes`) ; la page d'un
    tableau relit `/api/tableaux`. Chaque écriture renvoie la `version` lue :
@@ -372,7 +372,7 @@ function estTableau(cle) {
   return idDeTableau(cle) !== null && !ongletDInstance(cle);
 }
 
-/* Un tableau tel que la barre le connaît : {id, titre, portee}, et pour un
+/* Un tableau tel que le menu le connaît : {id, titre, portee}, et pour un
    officiel `engage` — vrai seulement quand le serveur le dit (sa lecture
    l'a vérifié) : sinon il est suspendu. La forme se relit telle quelle
    (META.tableaux la garde : retenirTableau, synchroniserTableaux) — ou
@@ -486,16 +486,26 @@ async function jget(url, opts) {
      porte le code) ;
    · sinon — des comptes existent, ou l'état ne se lit pas : la connexion ;
      une base méta muette (`aucun_compte` null) y pose la phrase du serveur,
-     qui dit la panne avant qu'on tape un mot de passe.
+     qui dit la panne avant qu'on tape un mot de passe ;
+   · au-delà de CONNEXION_ATTENTE_MS sans réponse, la connexion aussi, avec
+     cette même phrase : /api/meta vient de répondre, seule la base manque.
    Un email, un mot de passe, POST /api/session pose le cookie de session ;
    la page se recharge et repart avec un compte. Le message d'échec est
    celui du serveur — il ne dit pas lequel des deux manque. */
+const CONNEXION_ATTENTE_MS = 5000;
+const BASE_MUETTE = 'La base du cockpit ne répond pas. Réessayez dans quelques minutes.';
+
 async function afficherConnexion() {
   let etat = null;
+  let delai;
+  const tropLong = new Promise((ok) => {
+    delai = setTimeout(() => ok({ ok: true, data: { aucun_compte: null, raison: BASE_MUETTE } }), CONNEXION_ATTENTE_MS);
+  });
   try {
-    const r = await jfetch('/api/premier-compte');
+    const r = await Promise.race([jfetch('/api/premier-compte'), tropLong]);
     if (r.ok && r.data && typeof r.data === 'object') etat = r.data;
   } catch (_e) { /* le serveur ne répond pas : la connexion le dira à l'envoi */ }
+  clearTimeout(delai);
   if (etat && etat.possible === true) { afficherPremierCompte(etat); return; }
   if (etat && etat.aucun_compte === true) { afficherPremierCompteAilleurs(etat); return; }
   afficherFormulaireConnexion(etat && etat.aucun_compte === null && typeof etat.raison === 'string'
@@ -755,8 +765,8 @@ function abonnementDe(L) {
   return (a && typeof a === 'object' && typeof a.etat === 'string') ? a : null;
 }
 
-/* L'état de l'abonnement que CE compte lit dans le bandeau et dans la pilule
-   — '' quand il n'y a rien à lui en dire. L'essai terminé : un superadmin
+/* L'état de l'abonnement que CE compte lit dans le bandeau — '' quand il
+   n'y a rien à lui en dire. L'essai terminé : un superadmin
    tout de suite (c'est lui qui souscrit), tout compte passé
    `ABONNEMENT_BANDEAU_JOURS`. Un prélèvement en échec : le superadmin seul ;
    les autres lisent un abonnement en cours — le serveur ne leur dit
@@ -816,7 +826,8 @@ function fermerPourLicence() {
   if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
   try { fermerPopovers(); } catch (_e) { /* un menu de moins à fermer */ }
   try { fermerRecherche(); } catch (_e) { /* idem */ }
-  for (const sel of ['#info-overlay', '#kpi-overlay', '#sql-overlay']) {
+  try { fermerFenetreKpi(false); } catch (_e) { /* idem */ }
+  for (const sel of ['#info-overlay', '#sql-overlay']) {
     const ov = document.querySelector(sel);
     if (ov && ov.style) ov.style.display = 'none';
   }
@@ -1126,18 +1137,136 @@ function texteHtml(v) { return String(v).replace(/</g, '&lt;').replace(/>/g, '&g
    Posée dans une page, une valeur de la charge passe par ici. */
 function fmtHtml(v) { return texteHtml(fmt(v)); }
 
+/* L'évolution d'un chiffre (`delta_pct`), en bien ou en mal selon le sens
+   que la charge déclare (`good_direction`). → du HTML, ou '' sans évolution. */
+function evolutionHtml(d) {
+  const v = d ? d.delta_pct : null;
+  if (v === null || v === undefined || v === '') return '';
+  const bon = (v >= 0) === ((d.good_direction || 'up') === 'up');
+  return `<span class="delta ${bon ? 'good' : 'bad'}">${v > 0 ? '+' : ''}${fmtHtml(v)} %</span>`;
+}
+
+/* ── CE QUI SE LIT SOUS UN CHIFFRE ───────────────────────────────────────
+   Le sous-titre d'un calcul dit tout : la date, la population, la
+   comparaison, la source. Sur la carte, deux choses suffisent — l'évolution
+   et la date ; le panneau et la projection montrent la phrase entière.
+
+   `sousLeChiffre` les y trouve, PURE : les morceaux d'un sous-titre se
+   séparent par « · ». Celui qui compare (« comparé à… », « vs 2025 »)
+   accompagne l'évolution. La date : la période (« déc. 25 → nov. 26 »)
+   d'abord, sinon le morceau qui commence par une date, puis celui qui en
+   porte une ; ce qui la précède dans sa phrase (« 1 200 factures, ») reste au
+   panneau. Un avertissement (« ⚠ ») se lit toujours, une réserve aussi :
+   une règle personnelle, un provisoire, une estimation, des données
+   partielles. Sans date reconnue, le premier morceau : ce que le module a
+   jugé bon de dire d'abord.
+   → {alerte, comparaison, date}, du texte. */
+// « 3/5 agences » n'est pas une date, « Sept commerciaux » non plus : un mois s'écrit à deux chiffres, ou avec son année.
+const UNE_DATE = '(?:(?:janv(?:ier)?|f[ée]vr(?:ier)?|mars|avr(?:il)?|mai|juin|juil(?:let)?|ao[ûu]t|septembre'
+  + '|sept(?=\\.|\\s*(?:\\d|→|$))|oct(?:obre)?|nov(?:embre)?|d[ée]c(?:embre)?)(?!\\p{L})'
+  + '|\\d{1,2}/(?:(?:0[1-9]|1[0-2])(?!\\d)|(?:19|20)\\d{2}(?!\\d))|(?:19|20)\\d{2}(?!\\d))';
+const DATE_DITE = new RegExp(`(?:^|[^\\p{L}\\d])${UNE_DATE}`, 'iu');
+const DATE_EN_TETE = new RegExp(`^(?:(?:au|en|du|de|depuis|fin|à|moyenne)\\s+)*(?:\\d{1,2}(?:er)?\\s+)?${UNE_DATE}`, 'iu');
+const DUREE_DITE = /(?:^|[^\p{L}])(?:jours?|semaines?|mois|trimestres?|semestres?|ans?|années?|exercices?|période|aujourd[’']hui|hier|depuis)(?!\p{L})/iu;
+const COMPARE_DIT = /^(?:comparée?s?|contre|vs\.?|face)\s/i;
+const ANNEE_DITE = /(?:^|\D)(?:19|20)\d{2}(?!\d)/;
+// Ce qui empêche de prendre le chiffre pour celui de l'entreprise, ou pour un chiffre définitif.
+const RESERVE_DITE = new RegExp('(?:^|[^\\p{L}])(?:règles?\\s+(?:personnelles?|proposées?)|provisoires?|estim(?:ée?s?|ations?|atifs?|atives?)'
+  + '|partiel(?:le)?s?|incomplet(?:s|e|es)?|incomplètes?|hypothèses?|non\\s+validée?s?|à\\s+(?:confirmer|vérifier))(?!\\p{L})', 'iu');
+// « (5,9 M€, hypothèse) », en incise : la réserve porte sur cet autre montant, pas sur le chiffre de la carte.
+const MONTANT_EN_INCISE = /\([^()]*\d\s*(?:%|[kM]?€)[^()]*\)/g;
+const ditReserve = (p) => RESERVE_DITE.test(p.replace(MONTANT_EN_INCISE, ''));
+
+// « le même mois » → « comparé au même mois » ; « 28/09/2025 » → « comparé au 28/09/2025 ».
+function comparaisonDite(texte) {
+  const t = String(texte || '').trim().replace(/[,;\s]+$/, '').replace(/\s*\(\d+ mois\)$/, '');
+  if (!t || /^comparée?s?\s/i.test(t)) return t.charAt(0).toLowerCase() + t.slice(1);
+  if (/^le\s/i.test(t)) return `comparé au ${t.slice(3)}`;
+  if (/^les\s/i.test(t)) return `comparé aux ${t.slice(4)}`;
+  return `comparé ${/^\d{1,2}(?:er)?(?:\/|\s+\p{L})[^→]*$/u.test(t) ? 'au' : 'à'} ${t}`;
+}
+
+// Les phrases d'un texte libre : un point suivi d'une majuscule en finit une (« nov. 2026 » reste entier).
+function phrasesDe(texte) {
+  const out = [];
+  let reste = String(texte || '');
+  for (;;) {
+    const i = reste.search(/[.!?]\s+(?=[A-ZÀ-ÝŒ«])/);
+    if (i < 0) break;
+    out.push(reste.slice(0, i + 1));
+    reste = reste.slice(i + 1).trimStart();
+  }
+  return reste ? [...out, reste] : out;
+}
+
+function sousLeChiffre(texte) {
+  const R = { alerte: '', comparaison: '', date: '' };
+  let parts = String(texte ?? '').split(/\s+·\s+/).map((p) => p.trim()).filter(Boolean);
+  const alerte = parts.find((p) => p.startsWith('⚠')) || '';
+  const reserves = parts.filter((p) => !p.startsWith('⚠')).flatMap(phrasesDe).filter(ditReserve);
+  parts = parts.filter((p) => !p.startsWith('⚠') && !/^sources?\s*:/i.test(p));
+  const compare = parts.find((p) => COMPARE_DIT.test(p));
+  if (compare) {
+    R.comparaison = comparaisonDite(compare.replace(/^(?:contre|vs\.?|face\s+(?:à|au|aux))\s+/i, ''));
+    parts = parts.filter((p) => p !== compare);
+  }
+  const plage = (p) => p.includes('→') && DATE_DITE.test(p);
+  const enTete = parts.filter((p) => DATE_EN_TETE.test(p));
+  let date = parts.find(plage) || enTete.find((p) => ANNEE_DITE.test(p)) || enTete[0] || parts.find((p) => DATE_DITE.test(p))
+    || parts.find((p) => DUREE_DITE.test(p)) || parts[0] || '';
+  // « 61,00 € sur déc. 24 → nov. 25 », après la période du chiffre : ce qu'il valait sur celle d'avant.
+  const avant = plage(date) && !R.comparaison
+    && parts.slice(parts.indexOf(date) + 1).find((p) => plage(p) && /\d\D*\ssur\s/.test(p));
+  if (avant) R.comparaison = comparaisonDite(avant.replace(/^.*?\ssur\s+/i, ''));
+  const phrases = phrasesDe(date);
+  if (phrases.length > 1) date = phrases.find((p) => DATE_DITE.test(p)) || phrases[0];
+  const bouts = date.split(/,\s+/);
+  date = bouts.slice(Math.max(0, bouts.findIndex((b) => DATE_DITE.test(b)))).join(', ');
+  // « nov. 2026 — pas de période précédente à comparer » : la date seule.
+  date = date.replace(/\s+[—–]\s+(?:pas|aucun|sans)\s.*$/iu, '');
+  // La comparaison dans le même morceau : « janv. → nov. 2026, comparé à 2025 », « 2026 vs 2025, provisoire ».
+  const m = /^(.+?),?\s+(comparée?s?\s+(?:à|au|aux)\s+.+)$/iu.exec(date) || /^(.+?),?\s+(?:vs\.?|contre)\s+(.+)$/iu.exec(date);
+  if (m) {
+    const reserve = /^(.*?)((?:\s*(?:,\s*provisoires?|\((?:repli|provisoire)\)))+)$/iu.exec(m[2]);
+    date = m[1] + (reserve ? reserve[2] : '');
+    if (!R.comparaison) R.comparaison = comparaisonDite(reserve ? reserve[1] : m[2]);
+  }
+  const enPhrase = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  R.date = date ? enPhrase(date) : '';
+  // Une réserve que la ligne de la date ne dit pas. Prise dans la phrase de la date, elle se lit sans elle.
+  const dites = reserves.map((p) => (DATE_DITE.test(p) ? p.split(/,\s+(?![^()]*\))/).filter(ditReserve).join(', ') : p))
+    .filter((p) => !R.date.toLowerCase().includes(p.toLowerCase()));
+  R.alerte = [alerte, ...dites].filter(Boolean).map(enPhrase).join(' · ');
+  return R;
+}
+
+/* Le bas d'une carte : l'évolution et ce à quoi elle se compare, la date,
+   puis la phrase entière, que la feuille montre hors d'une carte. `poser`
+   échappe un texte de la charge comme le rendu l'entend. */
+function sousLeChiffreHtml(d, evolution, poser) {
+  const S = sousLeChiffre(d.subtitle);
+  const lignes = (S.alerte ? `<p class="chiffre-alerte">${poser(S.alerte)}</p>` : '')
+    + (evolution ? `<p class="chiffre-evolution">${evolution}${
+      S.comparaison ? `<span class="chiffre-mots"> ${poser(S.comparaison)}</span>` : ''}</p>` : '')
+    + (S.date ? `<p class="chiffre-date">${poser(S.date)}</p>` : '');
+  return (lignes ? `<div class="chiffre-sous">${lignes}</div>` : '')
+    + (d.subtitle ? `<div class="subtitle">${poser(d.subtitle)}</div>` : '');
+}
+
+/* La largeur d'un chiffre, en cadratins, posée en `--large` : la feuille en
+   tire la taille qui le garde sur une ligne, dans sa colonne. Un chiffre
+   fait deux tiers de cadratin, une espace ou une virgule un tiers. */
+function largeurDuChiffre(texte) {
+  let em = 0;
+  for (const c of String(texte)) em += /\d/.test(c) ? .65 : (/[\s.,:;'’|!()\-]/.test(c) ? .32 : .72);
+  return Math.max(1, em).toFixed(2);
+}
+
 /* Le chiffre. Sa valeur, son unité et son sous-titre sont du TEXTE : ce
    rendu en échappe les chevrons, et le module n'y pose pas de balise. */
 function renderScalar(el, d) {
-  let deltaHtml = '';
-  if (d.delta_pct !== null && d.delta_pct !== undefined) {
-    const goodUp = (d.good_direction || 'up') === 'up';
-    const isGood = (d.delta_pct >= 0) === goodUp;
-    const sign = d.delta_pct > 0 ? '+' : '';
-    deltaHtml = `<span class="delta ${isGood ? 'good' : 'bad'}">${sign}${fmtHtml(d.delta_pct)} %</span>`;
-  }
-  el.innerHTML = `<div class="big">${fmtHtml(d.value)}<span class="unit">${texteHtml(d.unit || '')}</span>${deltaHtml}</div>
-    ${d.subtitle ? `<div class="subtitle">${texteHtml(d.subtitle)}</div>` : ''}`;
+  el.innerHTML = `<div class="big" style="--large:${largeurDuChiffre(fmt(d.value))}">${fmtHtml(d.value)}<span class="unit">${
+    texteHtml(d.unit || '')}</span></div>${sousLeChiffreHtml(d, evolutionHtml(d), texteHtml)}`;
 }
 
 /* Total d'une colonne empilée, datasets MASQUÉS exclus : sinon décocher une
@@ -1458,7 +1587,7 @@ function renderChart(el, d, kind, key, big = false) {
   const etiquette = (l) => (mensuel ? periodeMoisCourt(l) : l);
   const etiquetteLongue = (l) => (mensuel && PERIODE_MOIS_RX.test(String(l || '')) ? periodeLibelle({ debut: l, fin: l }) : l);
   // `hauteur` : un empilement qui porte des étiquettes a besoin de place, sinon
-  // les segments minces restent muets. Optionnel — les autres gardent 260 px.
+  // les segments minces restent muets. Optionnel — les autres gardent 300 px.
   const hauteur = Number(D.hauteur);
   el.innerHTML = `<div class="chart-wrap"${hauteur > 0 && !big
     ? ` style="height:${hauteur}px"` : ''}><canvas></canvas></div>`;
@@ -1584,7 +1713,7 @@ function renderChart(el, d, kind, key, big = false) {
       const c2 = chart.ctx;
       const aire = chart.chartArea;
       c2.save();
-      c2.font = fonte(600, 10.5);
+      c2.font = fonte(600, 12);
       references.forEach((r) => {
         const echelle = chart.scales[r.axis === 'y2' && useY2 ? 'y2' : axeV];
         if (!echelle) return;
@@ -1608,7 +1737,7 @@ function renderChart(el, d, kind, key, big = false) {
              texte sans fond s'y lit mal. */
           const texte = String(r.libelle);
           const larg = c2.measureText(texte).width;
-          const haut = 13;
+          const haut = 15;
           const [x, y] = horizontal ? [p + 4, aire.top + 2] : [aire.right - 2, p - 4];
           const gauche = horizontal ? x : x - larg;
           const dessus = horizontal ? y : y - haut + 2;
@@ -1656,9 +1785,9 @@ function renderChart(el, d, kind, key, big = false) {
           ? labels.map((_l, j) => (prevus.has(j) ? hachures(couleurDe(j)) : couleurDe(j))) : base,
         borderColor: prevus.size ? labels.map((_l, j) => alpha(couleurDe(j), 0.8)) : (parPoint || base),
         borderWidth: prevus.size ? labels.map((_l, j) => (prevus.has(j) ? 1.2 : 0)) : 0,
-        borderRadius: big ? 8 : 6,
+        borderRadius: big ? 8 : 4,
         borderSkipped: 'start',
-        maxBarThickness: big ? 64 : 40,
+        maxBarThickness: big ? 64 : 24,
       });
     }
     // Un seul libellé (une période d'un mois) : une ligne sans point ne se
@@ -1684,7 +1813,7 @@ function renderChart(el, d, kind, key, big = false) {
      s'écrivent en compact (k€, M€) ; l'infobulle donne le nombre entier. */
   const formatAxe = (f) => (f === 'eur' || f === 'eur_k' ? (v) => fmtValeur(v, 'eur_k')
     : f === 'pct' ? (v) => fmtValeur(v, 'pct') : null);
-  const titreAxe = (t) => (t ? { title: { display: true, text: String(t), color: J.muted, font: fs(10) } } : {});
+  const titreAxe = (t) => (t ? { title: { display: true, text: String(t), color: J.muted, font: fs(13) } } : {});
   const borne = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined);
   const cbY = formatAxe(fmtY);
   const cbY2 = formatAxe(fmtY2);
@@ -1697,7 +1826,7 @@ function renderChart(el, d, kind, key, big = false) {
   };
   const axeValeurs = {
     stacked: empile,
-    ticks: { color: J.muted, font: fs(10), padding: 8, ...(cbY ? { callback: cbY } : {}) },
+    ticks: { color: J.muted, font: fs(13), padding: 8, maxTicksLimit: 7, ...(cbY ? { callback: cbY } : {}) },
     grid: { color: J.grille, drawTicks: false },
     border: { display: false, dash: [3, 4] },
     ...etendue(axeV),
@@ -1710,7 +1839,7 @@ function renderChart(el, d, kind, key, big = false) {
      son libellé, pas dans le coin des deux axes. */
   const axeLibelles = {
     stacked: empile,
-    ticks: { color: J.muted, font: fs(10), padding: 6, maxRotation: horizontal || mensuel ? 0 : 45, autoSkip: !horizontal,
+    ticks: { color: J.muted, font: fs(13), padding: 6, maxRotation: horizontal || mensuel ? 0 : 45, autoSkip: !horizontal,
       ...(mensuel ? { autoSkipPadding: 12, callback(v) { return etiquette(this.getLabelForValue(v)); } } : {}) },
     grid: { display: false },
     border: { color: J.grille },
@@ -1718,7 +1847,7 @@ function renderChart(el, d, kind, key, big = false) {
   };
   const axeDroit = {
     position: 'right',
-    ticks: { color: cY2, font: fs(10), padding: 8, ...(cbY2 ? { callback: cbY2 } : {}) },
+    ticks: { color: cY2, font: fs(13), padding: 8, maxTicksLimit: 7, ...(cbY2 ? { callback: cbY2 } : {}) },
     grid: { display: false },
     border: { display: false },
     ...etendue('y2'),
@@ -1733,12 +1862,12 @@ function renderChart(el, d, kind, key, big = false) {
     display: datasets.length > 1 || prevus.size > 0,
     align: 'start',
     labels: {
-      color: J.muted, font: fs(11), usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 14,
+      color: J.muted, font: fs(14), usePointStyle: true, boxWidth: 10, boxHeight: 10, padding: 18,
       generateLabels: (chart) => {
         const items = chart.data.datasets.map((ds, i) => ({
           text: ds.label, fillStyle: ds.couleurBase, strokeStyle: ds.couleurBase, fontColor: J.muted,
           lineWidth: estLigne(ds) ? 2 : 0, lineDash: ds.borderDash, hidden: !chart.isDatasetVisible(i),
-          datasetIndex: i, pointStyle: estLigne(ds) ? 'line' : 'circle',
+          datasetIndex: i, pointStyle: estLigne(ds) ? 'line' : 'rectRounded',
         }));
         if (prevus.size) {
           const barres = chart.data.datasets.some((ds) => !estLigne(ds));
@@ -1914,10 +2043,26 @@ function renderTable(el, d, key) {
   drawTable(key);
 }
 
+/* Les colonnes de nombres d'un tableau, calées à droite : toutes leurs
+   cellules pleines sont un nombre, seul ou suivi de son unité (« 12 % »,
+   « 3,4 k€ »). La première colonne nomme la ligne : jamais elle. */
+const CELLULE_NOMBRE = /^[+\-−–≈~<>≤≥]?\s*\d[\d\s.,]*(?:\s?[^\d\s]{1,8})?$/u;
+const CELLULE_SANS_VALEUR = /^[—–\-]?$/;
+function colonnesDeNombres(d) {
+  const lignes = d.rows.filter((r) => Array.isArray(r)).slice(0, 300);
+  return d.columns.map((_c, i) => {
+    if (i === 0) return false;
+    const pleines = lignes.map((r) => String(texteLu(r[i])).trim()).filter((t) => !CELLULE_SANS_VALEUR.test(t));
+    return pleines.length > 0 && pleines.every((t) => CELLULE_NOMBRE.test(t));
+  });
+}
+
 function drawTable(key) {
   const st = tableState[key];
   const { el, d } = st;
-  const head = d.columns.map((c) => `<th>${texteOuHtml(c)}</th>`).join('');
+  const nombres = colonnesDeNombres(d);
+  const num = (i) => (nombres[i] ? ' class="num"' : '');
+  const head = d.columns.map((c, i) => `<th${num(i)}>${texteOuHtml(c)}</th>`).join('');
   // Ligne TOTAL épinglée : reste visible en tête de chaque page. Elle se
   // déclare (`total_epingle: true`, la première ligne) ou commence par
   // « TOTAL », quelle que soit la clé.
@@ -1943,7 +2088,7 @@ function drawTable(key) {
   const pages = Math.max(1, Math.ceil(body.length / taille));
   st.page = Math.min(st.page, pages - 1);
   el.innerHTML = chip
-    + `<div class="table-scroll"><table><thead><tr>${head}</tr></thead><tbody></tbody></table></div>`
+    + `<div class="table-scroll tableau-carte${d.columns.length > 8 ? ' serre' : ''}"><table><thead><tr>${head}</tr></thead><tbody></tbody></table></div>`
     + (pages > 1
       ? `<div class="pager"><button class="ghost pg-prev">‹ préc.</button>
          <span class="pg-info"></span>
@@ -1958,7 +2103,7 @@ function drawTable(key) {
     // porte ainsi les mêmes en-têtes de catégorie que la frise.
     const ligne = (r, classe) => (r && r.groupe
       ? `<tr class="grp"><td colspan="${d.columns.length}">${texteOuHtml(r.groupe)}</td></tr>`
-      : `<tr${classe ? ` class="${classe}"` : ''}>${r.map((v) => `<td>${cellHtml(v)}</td>`).join('')}</tr>`);
+      : `<tr${classe ? ` class="${classe}"` : ''}>${r.map((v, i) => `<td${num(i)}>${cellHtml(v)}</td>`).join('')}</tr>`);
     tbody.innerHTML = pinned.map((r) => ligne(r, 'ligne-total')).join('')
       + slice.map((r) => ligne(r)).join('');
     if (info) info.textContent = `page ${st.page + 1}/${pages} — ${body.length.toLocaleString('fr-FR')} lignes`;
@@ -2025,7 +2170,7 @@ function renderPie(el, d, key, big = false) {
       responsive: true, maintainAspectRatio: false, animation: false, cutout: '62%',
       plugins: {
         legend: { position: etroite && !big ? 'bottom' : 'right', labels: { color: J.texte, usePointStyle: true,
-          pointStyle: 'circle', boxWidth: 8, boxHeight: 8, font: fs(big ? 15 : 12), padding: 12 } },
+          pointStyle: 'rectRounded', boxWidth: 10, boxHeight: 10, font: fs(big ? 17 : 14), padding: 13 } },
         // La part est l'information d'un camembert : on la donne toujours,
         // sauf quand les valeurs SONT déjà des pourcentages.
         tooltip: {
@@ -2068,7 +2213,7 @@ const PLACE_MIN_CARTE = 120;
 
 /* La zone où la carte se lit en entier, en coordonnées de la fenêtre : la
    fenêtre, rognée par chaque ancêtre de `el` (lui compris) qui coupe ce qui
-   déborde — la présentation et la carte dépliée défilent. Le débordement de
+   déborde — la présentation et le panneau d'un chiffre défilent. Le débordement de
    `body` et de `html` revient à la fenêtre : ils ne rognent rien de plus
    (`body.pres-open` le cache). Vide (l'élément hors de vue) : la fenêtre. */
 function zoneVisible(el) {
@@ -2203,9 +2348,9 @@ function fmtMois(m) {
 /* ═══════════════════════════════════════════════════════════════════════
    LA PÉRIODE — le filtre natif du cockpit
 
-   Une barre en tête de tout onglet qui porte une carte qui suit la période
+   Un bouton en tête de toute page qui porte une carte qui suit la période
    (`/api/meta` → `kpis[].periode`) : des raccourcis (« 12 mois », « Année
-   en cours », « L'exercice »…) et « Personnalisé ». Leurs bornes viennent
+   en cours », « L'exercice »…) et « Choisir les mois ». Leurs bornes viennent
    du serveur (`META.periodes`, `periode_core.pour_meta`) : le navigateur
    et le calcul ont les mêmes, au mois près. Le choix se garde dans le
    navigateur (`doctrine.periode`) — un confort de lecteur, rien de partagé.
@@ -2231,8 +2376,9 @@ function fmtMois(m) {
    ═══════════════════════════════════════════════════════════════════════ */
 const PERIODE_CLE = 'doctrine.periode';
 const PERIODE_RACCOURCIS = [['mois', 'Dernier mois'], ['3m', '3 mois'], ['6m', '6 mois'],
-  ['12m', '12 mois'], ['prochains', '3 prochains mois'], ['ouverture', 'Depuis le début de l’activité'],
-  ['annee', 'Année en cours'], ['exercice', 'L’exercice'], ['perso', 'Personnalisé']];
+  ['12m', '12 mois'], ['annee', 'Année en cours'], ['exercice', 'L’exercice'],
+  ['ouverture', 'Depuis le début de l’activité'], ['prochains', '3 prochains mois'],
+  ['perso', 'Choisir les mois']];
 const PERIODE_DEFAUT = '12m';
 const PERIODE_MAX_MOIS = 120;             // periode_core.MAX_MOIS : la route refuse au-delà
 const PERIODES_LUES_MAX = 200;            // les périodes demandées au serveur, gardées dans la page
@@ -2262,6 +2408,16 @@ function periodeMoisCourt(m) {
   return PERIODE_MOIS_RX.test(m || '') ? `${MOIS_COURTS[Number(m.slice(5)) - 1]} ${m.slice(2, 4)}` : String(m || '');
 }
 
+/* Ce que dit le bouton : « déc. 2025 → nov. 2026 », « janv. → déc. 2026 »
+   dans une même année, « nov. 2026 » pour un seul mois. */
+function periodeDates(b) {
+  if (!b || !PERIODE_MOIS_RX.test(b.debut || '') || !PERIODE_MOIS_RX.test(b.fin || '')) return '';
+  const mois = (m) => MOIS_COURTS[Number(m.slice(5)) - 1];
+  const an = (m) => m.slice(0, 4);
+  if (b.debut === b.fin) return `${mois(b.fin)} ${an(b.fin)}`;
+  return `${mois(b.debut)}${an(b.debut) === an(b.fin) ? '' : ` ${an(b.debut)}`} → ${mois(b.fin)} ${an(b.fin)}`;
+}
+
 // « sept. 2026 », ou « janv. 26 → sept. 26 · 9 mois »
 function periodeLibelle(b) {
   if (!b || !b.debut || !b.fin) return '';
@@ -2289,8 +2445,8 @@ function periodeCalendrier() {
     ordre: (P && Array.isArray(P.ordre)) ? P.ordre : null,
     defaut: (P && P.defaut) || PERIODE_DEFAUT,
     max: (P && Number(P.max_mois)) || PERIODE_MAX_MOIS,
-    // La fenêtre que la route accepte (periode_core.fenetre) : « Personnalisé »
-    // ne propose rien au-delà.
+    // La fenêtre que la route accepte (periode_core.fenetre) : « Choisir les
+    // mois » ne propose rien au-delà.
     fenetre: (P && Array.isArray(P.fenetre) && P.fenetre.length === 2
       && P.fenetre.every((m) => PERIODE_MOIS_RX.test(m || ''))) ? P.fenetre : null,
     dernier, courant,
@@ -2303,8 +2459,8 @@ function periodeCalendrier() {
    veille pour « 12 mois » : le nouveau mois manquerait aux cartes
    mensuelles, et chaque carte périodique rechargée passerait par la route,
    faute de variante à ces bornes. Changé, le choix du lecteur (le
-   raccourci) se réapplique sur les bornes neuves : barres et cartes se
-   redessinent. → vrai s'il a changé. */
+   raccourci) se réapplique sur les bornes neuves : le bouton et les cartes
+   se redessinent. → vrai s'il a changé. */
 function majPeriodes(m) {
   if (!m || typeof m !== 'object' || typeof META === 'undefined' || !META) return false;
   const lire = () => JSON.stringify([META.periodes || null, (META.ctx || {}).last_full_month || null,
@@ -2320,14 +2476,27 @@ function majPeriodes(m) {
 }
 
 /* Les raccourcis offerts, dans l'ordre : ceux du serveur, sinon ceux qui se
-   calculent sans calendrier (ni ouverture ni exercice) — puis « Personnalisé ». */
+   calculent sans calendrier (ni ouverture ni exercice) — puis « Choisir les
+   mois ». Un exercice qui est l'année civile ne s'offre pas deux fois :
+   « Année en cours » le dit déjà. */
 function periodeRaccourcis() {
   const cal = periodeCalendrier();
   const libelle = (nom) => cal.libelles[nom] || (PERIODE_RACCOURCIS.find(([n]) => n === nom) || [nom, nom])[1];
   const noms = cal.presets
-    ? (cal.ordre || Object.keys(cal.presets)).filter((n) => Array.isArray(cal.presets[n]))
-    : ['mois', '3m', '6m', '12m', 'prochains', 'annee'];
-  return [...noms.map((n) => [n, libelle(n)]), ['perso', libelle('perso')]];
+    ? (cal.ordre || Object.keys(cal.presets)).filter((n) => Array.isArray(cal.presets[n])
+      && !(n === 'exercice' && String(cal.presets.annee) === String(cal.presets.exercice)))
+    : ['mois', '3m', '6m', '12m', 'annee', 'prochains'];
+  return [...noms.map((n) => [n, libelle(n)]), PERIODE_RACCOURCIS[PERIODE_RACCOURCIS.length - 1]];
+}
+
+/* Le raccourci dont les bornes sont affichées : un choix retombé sur le
+   défaut (raccourci disparu) se lit tel qu'il s'applique. */
+function periodeActif() {
+  const { preset } = periodeChoisie();
+  const offerts = periodeRaccourcis().map(([n]) => n);
+  if (offerts.includes(preset)) return preset;
+  const cal = periodeCalendrier();
+  return preset === 'exercice' && cal.presets && Array.isArray(cal.presets.exercice) ? 'annee' : cal.defaut;
 }
 
 function periodeNormaliser(p) {
@@ -2436,7 +2605,7 @@ function periodeDecouper(d, b) {
   // Une ligne TOTAL sans mois (précalculée sur TOUS les mois) ne survit pas
   // à une découpe qui retire des mois, ni à une période qui commence avant
   // le premier mois de la charge (« Depuis le début de l'activité »,
-  // « Personnalisé ») : elle mentirait sur la période — elle ne somme que
+  // « Choisir les mois ») : elle mentirait sur la période — elle ne somme que
   // les mois portés. Le type `mensuel` recalcule la sienne, et la nomme.
   const premier = d.mois.filter((m) => typeof m === 'string' && m).sort()[0];
   if (Array.isArray(d.rows) && (d.mois.some((m, i) => m && !idx.includes(i)) || (premier && B.debut < premier))) {
@@ -2484,7 +2653,7 @@ function periodeVide(el, d) {
    dernier, sur les N de la période, et `passe` vrai quand un mois PLEIN de
    la période (jusqu'au dernier mois plein) tombe AVANT son premier mois ou
    APRÈS son dernier — un historique plus court que la période (« Depuis le
-   début de l'activité », « Personnalisé »), une source arrêtée avant la
+   début de l'activité », « Choisir les mois »), une source arrêtée avant la
    fin. Faux quand ne manquent que des mois encore à venir. Un mois sans
    ligne ENTRE deux mois portés compte : un tableau d'événements n'a pas de
    ligne pour un mois sans événement, et ce mois n'est pas une donnée
@@ -2532,28 +2701,30 @@ function periodeNoterCouverture(el, c) {
     `Cette carte couvre ${c.n} des ${c.N} mois de la période : ${periodePlage(c)}.`)}</div>`);
 }
 
-/* ── La barre ── */
-/* Une barre pour ces cartes ? Oui si l'une suit la période, d'après ce que
+/* ── LE BOUTON DE LA PÉRIODE ─────────────────────────────────────────────
+   Il dit la période choisie et ses dates, et ouvre un panneau : les
+   raccourcis, chacun avec ses dates, puis « Choisir les mois » — un clic sur
+   le premier, un clic sur le dernier. Sur un téléphone, la feuille pose ce
+   panneau en bas de l'écran, sur un voile. */
+const REQUETE_TELEPHONE = '(max-width: 760px)';
+
+/* Un bouton pour ces cartes ? Oui si l'une suit la période, d'après ce que
    le registre DÉCLARE (periodeDeclaree : un KPI en SQL seulement en
    'serveur', sa charge ne portant jamais ses mois). */
 function periodeUtile(kpis) {
   return (kpis || []).some((k) => !!periodeDeclaree(k));
 }
 
-/* La barre se CONSTRUIT une fois (et de nouveau seulement si les raccourcis
-   ou la fenêtre servis changent), puis se met à jour EN PLACE : la puce
-   active, `aria-pressed`, les deux mois, le résumé. Reconstruire à chaque
-   changement détruisait l'élément qui avait le focus — la puce choisie au
-   clavier, le champ de mois en cours de saisie (Chrome valide une année
-   partielle dès la première frappe : « 0002-06 ») —, et le focus retombait
-   sur la page. */
+/* Il se CONSTRUIT une fois (et de nouveau seulement si les raccourcis ou la
+   fenêtre servis changent), puis se met à jour EN PLACE : reconstruire
+   détruirait l'élément qui a le focus, et le clavier retomberait sur la
+   page. */
 function periodeSignature() {
   return JSON.stringify([periodeRaccourcis(), periodeFenetre()]);
 }
 
-/* La fenêtre qu'une saisie peut couvrir : celle du serveur
-   (`periode_core.fenetre`), sinon dix ans avant le mois en cours et deux
-   après — jamais une année partielle tapée au clavier. */
+/* La fenêtre des mois offerts : celle du serveur (`periode_core.fenetre`),
+   sinon dix ans avant le mois en cours et deux après. */
 function periodeFenetre() {
   const cal = periodeCalendrier();
   return cal.fenetre || [periodeMoisPlus(cal.courant, -cal.max), periodeMoisPlus(cal.courant, 24)];
@@ -2562,7 +2733,8 @@ function periodeFenetre() {
 function periodeDessinerBarre(barre) {
   if (!barre) return;
   const signature = periodeSignature();
-  if (barre.dataset.signature !== signature || !barre.querySelector('.periode-chips')) {
+  if (barre.dataset.signature !== signature || !barre.querySelector('.periode-btn')) {
+    if (barre.classList.contains('pop-ouvert')) fermerPopovers();
     periodeConstruireBarre(barre);
     barre.dataset.signature = signature;
   }
@@ -2571,198 +2743,212 @@ function periodeDessinerBarre(barre) {
 
 function periodeConstruireBarre(barre) {
   for (const c of Array.from(barre.children || [])) c.remove();
-  const lab = document.createElement('span');
-  lab.className = 'periode-lab';
-  lab.textContent = 'Période';
-  const chips = document.createElement('div');
-  chips.className = 'periode-chips';
+  const poser = (parent, balise, classe, texte) => {
+    const e = document.createElement(balise);
+    if (balise === 'button') e.type = 'button';
+    if (classe) e.className = classe;
+    if (texte) e.textContent = texte;
+    parent.appendChild(e);
+    return e;
+  };
+  const dessin = (parent, classe, svg) => { poser(parent, 'span', classe).innerHTML = svg; };
+
+  const bouton = poser(barre, 'button', 'periode-btn');
+  bouton.setAttribute('aria-haspopup', 'dialog');
+  bouton.setAttribute('aria-expanded', 'false');
+  dessin(bouton, 'periode-ic', svgIcone('calendrier'));
+  poser(bouton, 'span', 'lecteur-seul', 'Période : ');
+  poser(bouton, 'span', 'periode-nom');
+  poser(bouton, 'span', 'periode-dates');
+  dessin(bouton, 'periode-bas', svgChassis('bas'));
+  poser(barre, 'div', 'periode-voile').onclick = () => fermerPopovers();
+  const volet = poser(barre, 'div', 'periode-volet');
+  volet.setAttribute('role', 'dialog');
+  volet.setAttribute('aria-label', 'Choisir la période');
+
+  const liste = poser(volet, 'div', 'periode-liste');
+  poser(liste, 'p', 'periode-titre', 'Période');
   for (const [nom, libelle] of periodeRaccourcis()) {
-    const bt = document.createElement('button');
-    bt.type = 'button';
-    bt.className = 'periode-chip';
-    bt.dataset.preset = nom;
-    bt.textContent = libelle;
-    // Les bornes lues AU CLIC : « Personnalisé » reprend celles affichées.
-    bt.onclick = () => {
-      const b = periodeBornes();
-      periodeChanger(nom === 'perso' ? { preset: 'perso', debut: b.debut, fin: b.fin } : { preset: nom });
-    };
-    chips.appendChild(bt);
+    if (nom === 'perso') poser(liste, 'hr');
+    const choix = poser(liste, 'button', 'periode-choix');
+    choix.dataset.preset = nom;
+    dessin(choix, 'periode-coche', svgChassis('coche'));
+    poser(choix, 'span', 'periode-choix-nom', libelle);
+    poser(choix, 'span', 'periode-choix-dates');
+    if (nom === 'perso') dessin(choix, 'periode-suite', svgChassis('droite'));
+    choix.onclick = nom === 'perso' ? () => periodeOuvrirMois(barre) : () => periodeChoisir(barre, { preset: nom });
   }
-  const perso = document.createElement('span');
-  perso.className = 'periode-perso';
-  const fen = periodeFenetre();
-  for (const borne of ['debut', 'fin']) {
-    if (borne === 'fin') {
-      const fleche = document.createElement('span');
-      fleche.textContent = '→';
-      perso.appendChild(fleche);
-    }
-    const inp = document.createElement('input');
-    inp.type = 'month';
-    inp.className = 'periode-mois';
-    inp.dataset.borne = borne;
-    inp.setAttribute('aria-label', borne === 'debut' ? 'Premier mois' : 'Dernier mois');
-    // Un navigateur sans sélecteur de mois (Safari pour macOS) montre un
-    // champ texte : le format attendu s'y lit, et une saisie refusée se dit.
-    inp.placeholder = 'AAAA-MM';
-    inp.pattern = '\\d{4}-(0[1-9]|1[0-2])';
-    inp.min = fen[0];
-    inp.max = fen[1];
-    // Validée à la sortie du champ ou sur Entrée ; un « change » (une frappe,
-    // un choix dans le calendrier du navigateur) se juge aussitôt mais ne
-    // s'applique qu'après un court délai — une année tapée chiffre à chiffre
-    // ne lance pas un calcul par chiffre.
-    inp.onchange = () => periodeSaisir(barre, inp, false);
-    inp.onblur = () => periodeSaisir(barre, inp, true);
-    inp.onkeydown = (e) => {
-      if (e && e.key === 'Enter') {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
-        periodeSaisir(barre, inp, true);
-      }
-    };
-    perso.appendChild(inp);
+
+  const mois = poser(volet, 'div', 'periode-mois');
+  mois.hidden = true;
+  const tete = poser(mois, 'div', 'periode-mois-tete');
+  tete.appendChild(boutonIcone('periode-rond', 'gauche', 'Revenir aux périodes', () => {
+    periodeMontrerListe(barre, true);
+    periodeFocus(barre, '[data-preset="perso"]');
+  }));
+  poser(tete, 'p', '', 'Choisir les mois');
+  const annee = poser(mois, 'div', 'periode-annee');
+  annee.appendChild(boutonIcone('periode-rond periode-avant', 'gauche', 'Année précédente', () => periodeTourner(barre, -1)));
+  poser(annee, 'strong', 'periode-an').setAttribute('aria-live', 'polite');
+  annee.appendChild(boutonIcone('periode-rond periode-apres', 'droite', 'Année suivante', () => periodeTourner(barre, 1)));
+  const grille = poser(mois, 'div', 'periode-grille');
+  for (const nom of MOIS_COURTS) {
+    const c = poser(grille, 'button', 'periode-case', nom);
+    c.onclick = () => periodePrendre(barre, c.dataset.mois);
   }
-  const resume = document.createElement('span');
-  resume.className = 'periode-resume';
-  resume.setAttribute('aria-live', 'polite');
-  chips.onscroll = () => periodeBordsChips(chips);
-  for (const x of [lab, chips, perso, resume]) barre.appendChild(x);
+  poser(mois, 'p', 'periode-consigne').setAttribute('role', 'status');
+  poser(mois, 'button', 'periode-voir').onclick = () => {
+    const S = barre.periodeMois;
+    if (S) periodeChoisir(barre, { preset: 'perso', debut: S.debut, fin: S.fin || S.debut });
+  };
+
+  bouton.onclick = () => {
+    periodeMontrerListe(barre, true);
+    basculerPopover(barre, bouton, volet, periodePlaceDuVolet);
+    if (barre.classList.contains('pop-ouvert')) periodeFocus(barre, '.periode-choix.active');
+  };
+  // Le clavier sort du panneau : il se ferme, au lieu de couvrir ce qu'on lit.
+  barre.addEventListener('focusout', (e) => {
+    if (e.relatedTarget && !barre.contains(e.relatedTarget) && barre.classList.contains('pop-ouvert')) fermerPopovers();
+  });
 }
 
-/* Sur un téléphone, les raccourcis tiennent sur UNE rangée qui défile de
-   côté (la feuille) — passés à la ligne, ils n'auraient plus l'air d'un
-   segment. Un fondu dit qu'il en reste d'un côté ou de l'autre
-   (`suite-gauche`, `suite-droite`), et le raccourci actif est ramené au
-   milieu du segment.
-   Rien de tout cela sans mise en page (une rangée qui ne déborde pas, un
-   DOM de test). */
-function periodeBordsChips(chips) {
-  if (!chips || !chips.classList || typeof chips.scrollWidth !== 'number') return;
-  const max = chips.scrollWidth - chips.clientWidth;
-  chips.classList.toggle('suite-droite', max > 1 && chips.scrollLeft < max - 1);
-  chips.classList.toggle('suite-gauche', max > 1 && chips.scrollLeft > 1);
+// Sous le bouton, bord droit contre bord droit ; sur un téléphone, la feuille le pose en bas de l'écran.
+function periodePlaceDuVolet() {
+  try {
+    if (window.matchMedia(REQUETE_TELEPHONE).matches) return null;
+  } catch (_e) { /* pas de requête de média : sous le bouton */ }
+  return { cote: 'bas', aligne: 'fin', ecart: 8 };
 }
 
-function periodeMontrerActif(chips) {
-  if (!chips || typeof chips.scrollWidth !== 'number' || typeof chips.querySelector !== 'function') return;
-  const actif = chips.querySelector('.periode-chip.active');
-  if (actif && chips.scrollWidth > chips.clientWidth && typeof actif.offsetLeft === 'number') {
-    chips.scrollLeft = Math.max(0, actif.offsetLeft - (chips.clientWidth - actif.offsetWidth) / 2);
-  }
-  periodeBordsChips(chips);
+function periodeFocus(barre, selecteur) {
+  const e = barre.querySelector(selecteur);
+  if (e && typeof e.focus === 'function') e.focus({ preventScroll: true });
+}
+
+function periodeMontrerListe(barre, oui) {
+  barre.querySelector('.periode-liste').hidden = !oui;
+  barre.querySelector('.periode-mois').hidden = oui;
+  replacerPopover();
+}
+
+function periodeChoisir(barre, choix) {
+  fermerPopovers();
+  periodeFocus(barre, '.periode-btn');
+  periodeChanger(choix);
 }
 
 function periodeMajBarre(barre) {
-  // Une saisie en attente (`periodeSaisir`) ne s'applique plus par-dessus un
-  // choix fait depuis (une puce, une autre barre).
-  if (barre.periodeDelai) { clearTimeout(barre.periodeDelai); barre.periodeDelai = null; }
-  const choix = periodeChoisie();
+  const actif = periodeActif();
   const b = periodeBornes();
-  // Le raccourci actif est celui dont les bornes sont affichées : un choix
-  // retombé sur le défaut (raccourci disparu) s'y lit tel qu'il s'applique.
-  const actif = choix.preset === 'perso' ? 'perso'
-    : (periodeRaccourcis().some(([n]) => n === choix.preset) ? choix.preset : periodeCalendrier().defaut);
-  for (const bt of barre.querySelectorAll('.periode-chip')) {
-    const oui = bt.dataset.preset === actif;
-    bt.classList.toggle('active', oui);
-    bt.setAttribute('aria-pressed', String(oui));
+  const ecrire = (hote, selecteur, texte) => { const e = hote.querySelector(selecteur); if (e) e.textContent = texte; };
+  const n = periodeLongueur(b.debut, b.fin);
+  ecrire(barre, '.periode-nom', actif !== 'perso' ? (periodeRaccourcis().find(([x]) => x === actif) || ['', ''])[1]
+    : (n === 1 ? 'Un mois' : `${n} mois`));
+  ecrire(barre, '.periode-dates', periodeDates(b));
+  for (const c of barre.querySelectorAll('.periode-choix')) {
+    const nom = c.dataset.preset;
+    c.classList.toggle('active', nom === actif);
+    if (nom !== 'perso') c.setAttribute('aria-pressed', String(nom === actif));
+    ecrire(c, '.periode-choix-dates', nom !== 'perso' ? periodeDates(periodeBornes({ preset: nom }))
+      : (actif === 'perso' ? periodeDates(b) : ''));
   }
-  periodeMontrerActif(barre.querySelector('.periode-chips'));
-  const perso = barre.querySelector('.periode-perso');
-  if (perso) perso.hidden = choix.preset !== 'perso';
-  const focus = typeof document !== 'undefined' ? document.activeElement : null;
-  for (const inp of barre.querySelectorAll('.periode-mois')) {
-    inp.removeAttribute('aria-invalid');
-    // Le champ que le lecteur est en train d'écrire garde sa saisie.
-    if (inp !== focus) inp.value = b[inp.dataset.borne];
-  }
-  const resume = barre.querySelector('.periode-resume');
-  if (resume) resume.textContent = periodeLibelle(b);
 }
 
-/* Une saisie de mois « Personnalisé » : refusée — sans rien recaler ni
-   échanger — si un mois est mal écrit, hors de la fenêtre servie, si le
-   premier vient après le dernier ou si la période dépasse le plafond ; la
-   phrase le dit dans le résumé, le champ porte `aria-invalid`, et la période
-   ne change pas. Acceptée : appliquée tout de suite (`maintenant` : sortie
-   du champ, Entrée) ou après un court délai (un « change »). */
-const PERIODE_SAISIE_DELAI_MS = 700;
+/* ── « Choisir les mois » : un clic choisit le premier, un second le dernier.
+   `barre.periodeMois` : l'année montrée, le premier mois, le dernier (null
+   tant qu'il n'est pas choisi). */
+function periodeOuvrirMois(barre) {
+  const b = periodeBornes();
+  barre.periodeMois = { an: Number(b.fin.slice(0, 4)), debut: b.debut, fin: b.fin };
+  periodeMajMois(barre);
+  periodeMontrerListe(barre, false);
+  periodeFocus(barre, '.periode-rond');
+}
 
-function periodeSaisir(barre, inp, maintenant) {
-  if (barre.periodeDelai) { clearTimeout(barre.periodeDelai); barre.periodeDelai = null; }
-  const champs = barre.querySelectorAll('.periode-mois');
-  const val = {};
-  for (const c of champs) val[c.dataset.borne] = c.value || '';
-  const resume = barre.querySelector('.periode-resume');
-  const cal = periodeCalendrier();
+function periodePrendre(barre, m) {
+  const S = barre.periodeMois;
+  if (!S) return;
+  if (S.fin) [S.debut, S.fin] = [m, null];
+  else [S.debut, S.fin] = m < S.debut ? [m, S.debut] : [S.debut, m];
+  periodeMajMois(barre);
+}
+
+function periodeTourner(barre, n) {
+  const S = barre.periodeMois;
+  const [premier, dernier] = periodeFenetre().map((m) => Number(m.slice(0, 4)));
+  if (!S || S.an + n < premier || S.an + n > dernier) return;
+  S.an += n;
+  periodeMajMois(barre);
+}
+
+function periodeMajMois(barre) {
+  const S = barre.periodeMois;
   const fen = periodeFenetre();
-  let refus = '';
-  let fautif = inp;
-  for (const c of champs) {
-    const m = val[c.dataset.borne];
-    if (!PERIODE_MOIS_RX.test(m)) { refus = 'Écrivez le mois comme ceci : 2026-03.'; fautif = c; break; }
-    if (m < fen[0] || m > fen[1]) {
-      refus = `Choisissez un mois entre ${periodeMoisCourt(fen[0])} et ${periodeMoisCourt(fen[1])}.`;
-      fautif = c;
-      break;
-    }
-  }
-  if (!refus && val.debut > val.fin) refus = 'Le premier mois vient après le dernier.';
-  if (!refus && periodeLongueur(val.debut, val.fin) > cal.max) refus = `Au plus ${cal.max} mois.`;
-  for (const c of champs) c.removeAttribute('aria-invalid');
-  if (refus) {
-    fautif.setAttribute('aria-invalid', 'true');
-    if (resume) resume.textContent = refus;
-    return false;
-  }
-  const choix = periodeChoisie();
-  if (choix.preset === 'perso' && choix.debut === val.debut && choix.fin === val.fin) {
-    if (resume) resume.textContent = periodeLibelle({ debut: val.debut, fin: val.fin });
-    return true;
-  }
-  const appliquer = () => {
-    barre.periodeDelai = null;
-    periodeChanger({ preset: 'perso', debut: val.debut, fin: val.fin });
-  };
-  if (maintenant) appliquer();
-  else barre.periodeDelai = setTimeout(appliquer, PERIODE_SAISIE_DELAI_MS);
-  return true;
+  const { max } = periodeCalendrier();
+  const fin = S.fin || S.debut;
+  const trop = periodeLongueur(S.debut, fin) > max;
+  barre.querySelector('.periode-an').textContent = String(S.an);
+  // Au bout de la fenêtre, la flèche s'éteint sans perdre le focus.
+  barre.querySelector('.periode-avant').setAttribute('aria-disabled', String(`${S.an}-01` <= fen[0]));
+  barre.querySelector('.periode-apres').setAttribute('aria-disabled', String(`${S.an}-12` >= fen[1]));
+  barre.querySelectorAll('.periode-case').forEach((c, i) => {
+    const m = `${S.an}-${String(i + 1).padStart(2, '0')}`;
+    const pris = m >= S.debut && m <= fin;
+    c.dataset.mois = m;
+    c.disabled = m < fen[0] || m > fen[1];
+    c.className = `periode-case${pris ? ' pris' : ''}${m === S.debut ? ' debut' : ''}${m === fin ? ' fin' : ''}`;
+    c.setAttribute('aria-pressed', String(pris));
+    c.setAttribute('aria-label', `${MOIS_LONGS[i]} ${S.an}`);
+  });
+  barre.querySelector('.periode-consigne').textContent = trop ? `Choisissez au plus ${max} mois.`
+    : (S.fin ? 'Un premier clic choisit le début, un second la fin.' : 'Cliquez maintenant sur le dernier mois.');
+  const voir = barre.querySelector('.periode-voir');
+  voir.textContent = `Voir ${periodeDates({ debut: S.debut, fin })}`;
+  voir.disabled = trop;
 }
 
 function periodeCreerBarre() {
   const barre = document.createElement('div');
-  barre.className = 'periode-barre';
-  barre.setAttribute('role', 'group');
-  barre.setAttribute('aria-label', 'Période');
+  barre.className = 'periode-barre a-pop';
   periodeDessinerBarre(barre);
-  // Dessinée hors de la page, la rangée n'a pas encore de largeur : l'actif se ramène une fois posée.
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => periodeMontrerActif(barre.querySelector('.periode-chips')));
+  return barre;
+}
+
+/* Le bouton qui commande ces cartes, s'il est posé : en tête de la page, ou
+   dans ce qui les porte. `plateau` : par défaut, celui de la page. */
+function periodeDuPlateau(plateau) {
+  const B = plateau || $('#board');
+  const tete = B && B.id === 'board' ? $('#page-tete') : null;
+  return (tete && tete.querySelector('.periode-barre')) || (B && B.querySelector('.periode-barre')) || null;
+}
+
+/* Un seul bouton par page : en face de son titre, dans l'en-tête de Mon
+   espace ou d'un tableau ; ailleurs (la réponse d'une demande), avant la
+   première carte. */
+function periodePoserBarre(plateau) {
+  if (!plateau || periodeDuPlateau(plateau)) return null;
+  const barre = periodeCreerBarre();
+  const tete = plateau.id === 'board' ? $('#page-tete') : null;
+  const outils = tete && !tete.hidden ? tete.querySelector('.page-outils') : null;
+  const entete = outils ? null : plateau.querySelector('.tdb-entete');
+  if (outils) outils.appendChild(barre);
+  else if (entete) entete.insertBefore(barre, entete.querySelector('.tdb-msg'));
+  else {
+    plateau.insertBefore(barre, Array.from(plateau.children || [])
+      .find((c) => c.classList && (c.classList.contains('card') || c.classList.contains('section-head'))) || null);
   }
   return barre;
 }
 
-/* En tête d'un plateau — un onglet, Mon espace ou un tableau qui porte une
-   carte qui suit la période — : une seule barre par plateau. */
-function periodePoserBarre(board) {
-  if (!board || board.querySelector('.periode-barre')) return null;
-  const barre = periodeCreerBarre();
-  board.appendChild(barre);
-  return barre;
-}
-
 /* Mon espace ou un tableau dont AUCUNE carte ne suit la période : pas de
-   barre — elle n'y changerait rien, et chaque carte devrait dire
-   « ne suit pas la période choisie » —, mais une phrase douce à sa place : le lecteur y
-   cherche la barre de ses onglets, la phrase dit pourquoi elle n'y est pas.
-   Elle part dès qu'une charge qui la suit pose la barre
-   (periodeAssurerBarre). Un
-   onglet, dont les cartes sont celles que l'instance y a mises, n'a ni
-   barre ni phrase. */
+   bouton — il n'y changerait rien —, mais une phrase douce : le lecteur le
+   cherche, elle dit pourquoi il n'y est pas. Elle part dès qu'une charge qui
+   la suit pose le bouton (periodeAssurerBarre). Un onglet, dont les cartes
+   sont celles que l'instance y a mises, n'a ni bouton ni phrase. */
 function periodeNoterAucune(board, cle) {
   if (!board || typeof board.querySelector !== 'function') return null;
-  if (board.querySelector('.periode-barre') || board.querySelector('.periode-aucune')) return null;
+  if (periodeDuPlateau(board) || board.querySelector('.periode-aucune')) return null;
   const note = document.createElement('p');
   note.className = 'periode-aucune';
   note.textContent = `Aucune carte ${cle === 'espace' ? 'de Mon espace' : 'de ce tableau'} ne suit la période : `
@@ -2771,17 +2957,13 @@ function periodeNoterAucune(board, cle) {
   return note;
 }
 
-/* Une charge qui suit la période arrive sur un plateau sans barre (une carte
-   que le registre ne déclarait pas) : la barre se pose avant la première
-   carte, pour que la découpe ne se fasse jamais en silence — et la phrase
-   « aucune carte ne suit », si elle était là, ne vaut plus. */
+/* Une charge qui suit la période arrive sur un plateau sans bouton (une
+   carte que le registre ne déclarait pas) : il se pose, pour que la découpe
+   ne se fasse jamais en silence — et la phrase « aucune carte ne suit », si
+   elle était là, ne vaut plus. */
 function periodeAssurerBarre(el) {
   const board = el && typeof el.closest === 'function' ? el.closest('#board') : null;
-  if (!board) return;
-  if (board.querySelector('.periode-barre')) return;
-  const avant = Array.from(board.children || [])
-    .find((c) => c.classList && (c.classList.contains('card') || c.classList.contains('section-head')));
-  board.insertBefore(periodeCreerBarre(), avant || null);
+  if (!board || !periodePoserBarre(board)) return;
   const aucune = board.querySelector('.periode-aucune');
   if (aucune) aucune.remove();
   // Les cartes déjà posées qui ne la suivent pas le disent désormais.
@@ -2871,7 +3053,7 @@ async function periodeLire(url, b) {
 }
 
 /* Une période demandée au serveur, une fois par (carte, bornes) : deux
-   rendus de la même carte (la grille et la carte dépliée) partagent la
+   rendus du même chiffre (la carte et son panneau) partagent la
    requête, et la réponse se garde dans la page. Un KPI en SQL dont la
    version a changé pendant le calcul (periodeSuivreVersion) : la réponse
    ne se range que si elle porte l'empreinte de la version lue depuis —
@@ -2886,8 +3068,8 @@ function periodeDemander(cle, b) {
     .then((res) => {
       const data = (res && res.data && typeof res.data === 'object') ? res.data
         : { error: 'le serveur n’a rien renvoyé pour cette période' };
-      // Le calcul de CETTE période (sa date, sa durée) : la provenance de la
-      // carte dépliée date le chiffre montré, pas la valeur canonique.
+      // Le calcul de CETTE période (sa date, sa durée) : « D'où ça vient »,
+      // dans le panneau, date le chiffre montré, pas la valeur canonique.
       if (res && typeof res === 'object') {
         PERIODES_CALCULS.set(data, { computed_at: res.computed_at, duration_ms: res.duration_ms });
       }
@@ -2921,9 +3103,9 @@ function refusDePeriode(k, e) {
   return erreur || PERIODE_ECHEC;
 }
 
-/* La charge à montrer pour la période choisie (la carte dépliée) : sans
+/* La charge à montrer pour la période choisie (le panneau) : sans
    requête quand elle est connue, sinon demandée. Un refus de la route
-   revient marqué (`refus`) : la fenêtre le dit comme une erreur, jamais
+   revient marqué (`refus`) : le panneau le dit comme une erreur, jamais
    comme un « Pas de chiffre à afficher ». */
 async function periodeResoudre(cle, d) {
   const k = kpiParCle(cle);
@@ -2937,23 +3119,11 @@ async function periodeResoudre(cle, d) {
   }
 }
 
-/* Ce que dit la ligne d'une carte (« calculé le … », que « Copier »
-   emporte) : la date du chiffre montré. La durée d'un calcul reste au
-   serveur. Tant que la carte n'a rien chargé : SANS_CHIFFRE. */
-const SANS_CHIFFRE = 'pas de chiffre pour l’instant';
+/* La date du chiffre montré (« calculé le … »), que « Copier » emporte. La
+   durée d'un calcul reste au serveur. */
 function ligneDeCalcul(calc) {
   const C = calc && typeof calc === 'object' ? calc : {};
   return `calculé le ${dateCompte(texteKpi(C.computed_at), true)}`;
-}
-
-/* La ligne de la carte `carte` : `texte`, ou (null) celle de la valeur
-   canonique, gardée par loadKpi dans `data-canonique` — seulement sur une
-   carte dont loadKpi a posé la ligne. */
-const PERIODE_LIGNE_ECHEC = 'calcul de cette période en échec';
-function periodeLigne(carte, texte) {
-  const meta = carte && carte.querySelector('.ck-menu-meta');
-  if (!meta || typeof meta.dataset.canonique !== 'string') return;
-  meta.textContent = texte === null ? meta.dataset.canonique : texte;
 }
 
 /* Poser la charge d'une période : « rien » et « je ne sais pas » se disent
@@ -2962,20 +3132,13 @@ function periodeLigne(carte, texte) {
 function periodePoser(k, el, v, key, grand, base, b) {
   el.classList.remove('periode-calcul');
   // La période affichée, posée AVANT toute sortie : une variante vide ou en
-  // erreur se dit pour CETTE période, et « Copier » la nomme.
+  // erreur se dit pour CETTE période.
   if (b && b.debut && b.fin) el.dataset.periode = `${b.debut}:${b.fin}`;
   else if (v && Array.isArray(v.bornes)) el.dataset.periode = `${v.bornes[0]}:${v.bornes[1]}`;
   const carte = typeof el.closest === 'function' ? el.closest('.card') : null;
-  const hote = carte && carte.querySelector('.ck-delta-hote');
-  if (hote) hote.innerHTML = '';
   const canonique = v === base;
   const couloir = carte && carte.querySelector('.ck-couloir');
   if (couloir && !canonique) couloir.remove();
-  // La ligne de la carte date le chiffre MONTRÉ : une période reçue de la
-  // route, son propre calcul ; la valeur canonique et ses variantes, le
-  // calcul de la charge (posé par loadKpi).
-  const calc = !canonique && v ? PERIODES_CALCULS.get(v) : null;
-  periodeLigne(carte, calc ? ligneDeCalcul(calc) : null);
   if (!v || v.hidden) {
     el.innerHTML = '<div class="periode-vide">Rien sur cette période.</div>';
     return;
@@ -2987,17 +3150,14 @@ function periodePoser(k, el, v, key, grand, base, b) {
   // Un KPI en SQL : par les rendus génériques, sur sa charge assainie.
   if (estKpiSql(k)) rendreChargeSql(k, el, charge, key, grand);
   else renderPar(k.type, el, charge, key, grand);
-  if (carte) {
-    remonterDelta(carte);
-    if (canonique) { try { majCouloir(k, v, carte); } catch (_e) { /* habillage */ } }
-  }
+  if (carte && canonique) { try { majCouloir(k, v, carte); } catch (_e) { /* habillage */ } }
 }
 
 /* Le jeton qui écarte une réponse de période devenue sans objet : seule la
    réponse de la DERNIÈRE période posée sur cet élément s'écrit. Tout
    passage qui pose la carte le renouvelle — une période à demander, mais
    aussi un raccourci dont la valeur est déjà connue, un rechargement, une
-   carte dépliée rouverte sur un autre KPI : sinon la réponse tardive d'une
+   panneau rouvert sur un autre KPI : sinon la réponse tardive d'une
    période abandonnée, ou l'échec de son dernier réessai (un 503 « calcul
    en cours » relancé tant qu'elle restait choisie), écraserait la valeur
    juste. Une carte QUITTÉE (un autre onglet) n'est plus abonnée, et rien
@@ -3026,13 +3186,9 @@ function rendreSurPeriode(k, el, d, key, grand) {
   if (d.periode === true) {
     // Mensuelle : le rendu découpe lui-même (renderChart, renderTable,
     // renderPie, le type `mensuel`) ; une carte d'instance lit periodeBornes().
-    const carte = typeof el.closest === 'function' ? el.closest('.card') : null;
-    const hote = carte && carte.querySelector('.ck-delta-hote');
-    if (hote) hote.innerHTML = '';
     const b = periodeBornes();
     renderPar(k.type, el, d, key, grand);
     el.dataset.periode = `${b.debut}:${b.fin}`;
-    if (carte) remonterDelta(carte);
     return;
   }
   const b = periodeBornes();
@@ -3050,10 +3206,8 @@ function rendreSurPeriode(k, el, d, key, grand) {
     if (periodeEcartee(el, jeton)) return;
     if (e && e.status === 401) { location.reload(); return; }
     el.classList.remove('periode-calcul');
-    // L'échec se dit pour CETTE période : la carte ne garde ni la période ni
-    // la ligne de calcul de la précédente (« Copier » les emporterait).
+    // L'échec se dit pour CETTE période : la carte ne garde pas la précédente.
     el.dataset.periode = `${b.debut}:${b.fin}`;
-    periodeLigne(typeof el.closest === 'function' ? el.closest('.card') : null, PERIODE_LIGNE_ECHEC);
     el.innerHTML = `<div class="error">${escHtml(refusDePeriode(k, e))}</div>`;
   });
 }
@@ -3068,7 +3222,7 @@ function rendreSurPeriode(k, el, d, key, grand) {
    que le lecteur voit, sans onglet) ; un serveur qui ne sert pas
    `kpis_sql`, ou sans base, n'en annonce aucun, et rien ne change.
 
-   Partout où l'un d'eux s'affiche — ⌘K, la carte dépliée, le chiffre
+   Partout où l'un d'eux s'affiche — ⌘K, son panneau, le chiffre
    copié —, il porte sa marque et son auteur : « proposé, non officiel »,
    tant que le responsable de la BI ne l'a pas validé. Tout ce qu'il porte
    vient de la base (titre, description, auteur, requête, chaque cellule
@@ -3076,9 +3230,6 @@ function rendreSurPeriode(k, el, d, key, grand) {
    rendus génériques du châssis, qui l'échappent — jamais par une carte
    d'instance (`registerCard`).
    ═══════════════════════════════════════════════════════════════════════ */
-const COMPRENDRE_SQL = 'Quelqu’un de l’entreprise a écrit ce KPI : une requête de lecture, gardée dans la base. '
-  + 'Elle tourne avec ses droits. Vous voyez le chiffre parce que vous avez accès aux mêmes tables.';
-
 function texteKpi(v) { return typeof v === 'string' || typeof v === 'number' ? String(v) : ''; }
 
 function kpisSql() {
@@ -3133,16 +3284,16 @@ function badgeSql(k) {
 }
 
 /* La seconde marque d'un KPI en SQL qui SUIT la période (sa requête porte
-   `:debut` et `:fin`) : sur la carte et dans sa fenêtre, à côté de la
+   `:debut` et `:fin`) : sur la carte et dans son panneau, à côté de la
    première — le lecteur sait que le chiffre est celui de la période
    choisie, pas d'une fenêtre écrite dans la requête. */
 // Pour un lecteur qui n'écrit pas de SQL : ni :debut ni :fin ici (la
 // provenance, qui montre la requête, les nomme), ni « en haut de la page »
-// (la carte dépliée s'ouvre aussi, par ⌘K, d'une page sans barre de
+// (le panneau s'ouvre aussi, par ⌘K, d'une page sans barre de
 // période). Le `title` ne se lit qu'au survol de la souris : sur la carte,
 // l'explication est aussi DANS la marque, en texte que seul un lecteur
-// d'écran restitue (`.badge-explique`) ; la carte dépliée la dit en clair
-// sous « Comprendre », avec la période qu'elle montre — pas dans son titre
+// d'écran restitue (`.badge-explique`) ; le panneau la dit en clair sous
+// « Comment on le calcule », avec la période qu'il montre — pas dans son titre
 // (`explique` faux), que la navigation par titres lirait en entier.
 const BADGE_PERIODE_SQL_TITRE = 'Ce chiffre se recalcule pour la période choisie, avec les droits de son auteur.';
 function badgePeriodeSql(explique = true) {
@@ -3171,7 +3322,7 @@ function marquesSql(k, explique = true) {
     + (donneesDu(k) ? ` ${badgeArretSql(k, explique)}` : '');
 }
 
-// L'explication, sous « Comprendre » : la période MONTRÉE nommée.
+// L'explication, sous « Comment on le calcule » : la période MONTRÉE nommée.
 function comprendrePeriodeSql(bornes) {
   const libelle = bornes ? periodeLibelle(bornes) : '';
   return libelle ? `Ce chiffre se recalcule pour la période choisie (ici : ${libelle}), avec les droits de son `
@@ -3231,31 +3382,43 @@ function chargeSuitPeriode(d) {
 /* Une carte PÉRIODIQUE pour le registre, dont la charge servie ne l'est pas :
    une valeur rangée par un autre code (`perime` — le module vient d'être
    décoré, le serveur ne l'a pas encore recalculée). Sa valeur canonique est
-   celle d'avant, sans bornes ni variantes : montrée sous la barre, elle
+   celle d'avant, sans bornes ni variantes : montrée sous le bouton de la période, elle
    passerait pour la période choisie. La page demande alors la période à
    la route, qui calcule avec le code en service. */
 function periodeAttendueServeur(k, d) {
   return periodeDeclaree(k) === 'serveur' && !!d && typeof d === 'object' && !chargeSuitPeriode(d);
 }
 
-/* Le plateau de la carte porte-t-il la période ? Un onglet, Mon espace, un
-   tableau (sa barre), ou la présentation d'un onglet qui la suit. */
+/* La page de la carte porte-t-elle la période ? Un onglet, Mon espace, un
+   tableau (son bouton), ou la présentation d'un onglet qui la suit. */
 function sousLaPeriode(el) {
   if (!el || typeof el.closest !== 'function') return false;
   const plateau = el.closest('#board');
-  if (plateau) return !!plateau.querySelector('.periode-barre');
+  if (plateau) return !!periodeDuPlateau(plateau);
   return !!el.closest('#pres-left') && presState.avecPeriode === true;
 }
 
 /* La mention d'une carte qui ne suit pas la période, posée DANS son rendu —
    rejouée à chaque redessin (un changement d'apparence réécrit le rendu :
    une mention posée une fois s'y perdait, et le lecteur prenait de nouveau
-   le graphique pour celui de la période choisie). Une barre posée après
+   le graphique pour celui de la période choisie). Un bouton posé après
    coup (periodeAssurerBarre) la pose aussi sur les cartes déjà là. */
 const HORS_PERIODE = new Map();
+
+// Un chiffre seul dont le nom ou la ligne du dessous dit la date, ou la durée : la carte n'a rien à ajouter, son panneau le dit.
+function chiffreDate(el) {
+  const carte = typeof el.closest === 'function' ? el.closest('.card.scalar, .card.jauge') : null;
+  if (!carte || typeof carte.querySelector !== 'function') return false;
+  return ['.chiffre-date', '.ck-label'].some((sel) => {
+    const t = (carte.querySelector(sel) || {}).textContent || '';
+    return DATE_DITE.test(t) || DUREE_DITE.test(t);
+  });
+}
+
 function periodeNoterHors(el) {
   const texte = HORS_PERIODE.get(el);
   if (!texte || !sousLaPeriode(el) || typeof el.insertAdjacentHTML !== 'function') return;
+  if (texte !== HORS_PERIODE_PERIME && chiffreDate(el)) return;
   if (typeof el.querySelector === 'function' && el.querySelector('.periode-hors')) return;
   el.insertAdjacentHTML('beforeend', `<div class="periode-hors">${escHtml(texte)}</div>`);
 }
@@ -3270,7 +3433,7 @@ function periodeNoterLesCartes(board) {
 const HORS_PERIODE_SQL = 'Ce KPI ne suit pas la période choisie : sa requête a la sienne.';
 const HORS_PERIODE_MODULE = 'Cette carte ne suit pas la période choisie : elle a la sienne.';
 const HORS_PERIODE_PERIME = 'Cette carte ne suit pas encore la période choisie : son chiffre date d’avant la '
-  + 'dernière version de son code. « Recalculer », dans le menu ⋯ de la carte, le met à jour.';
+  + 'dernière version de son code. Cliquez sur son titre, puis sur « Recalculer ».';
 // Des cartes qui ne mesurent rien sur une période : rien à en dire.
 const TYPES_SANS_PERIODE = new Set(['fraicheur_cache']);
 
@@ -3280,13 +3443,13 @@ const TYPES_SANS_PERIODE = new Set(['fraicheur_cache']);
    la période choisie, rejoué quand elle change (rendreSurPeriode). Une
    carte que le registre dit périodique mais servie avec la charge d'un
    autre code se demande à la route (periodeAttendueServeur). Toute autre
-   carte posée sous une barre de période le DIT (« ne suit pas la période choisie ») : une
+   carte posée sur une page qui a une période le DIT (« ne suit pas la période choisie ») : une
    carte qui en montre une autre ment par omission. Un KPI en SQL qui suit
    la période (`:debut` et `:fin`) la suit comme une carte périodique —
    sa valeur canonique, puis la route de période pour toute autre —, rendu
    toujours par les rendus génériques, sur sa charge assainie
-   (rendreChargeSql). `key` est la clé du GRAPHE (`kpi_x` dans la carte
-   dépliée, `pres_x` en présentation) ; la période se demande sous la clé du
+   (rendreChargeSql). `key` est la clé du GRAPHE (`kpi_x` dans le
+   panneau, `pres_x` en présentation) ; la période se demande sous la clé du
    KPI, `k.key`. */
 function rendreKpi(k, el, d, key, grand = false) {
   periodeDesabonner(el);
@@ -3330,8 +3493,8 @@ function rendreKpi(k, el, d, key, grand = false) {
     return;
   }
   // Un KPI en SQL qui ne porte ni :debut ni :fin ne reçoit pas les bornes :
-  // sa requête porte sa fenêtre (kpi_sql_proposer). Posé sous une barre de
-  // période, il le DIT — sinon le lecteur le croirait sur la période choisie.
+  // sa requête porte sa fenêtre (kpi_sql_proposer). Sur une page qui porte le
+  // bouton, il le DIT — sinon le lecteur le croirait sur la période choisie.
   rendreChargeSql(k, el, d, key, grand);
 }
 
@@ -3388,16 +3551,18 @@ function echecDeLecture(k, e) {
    D'un KPI en SQL, une phrase écrite pour son lecteur (`server_core.
    erreur_de_calcul`), habillée par le cache : « ErreurKpiSql: … (définition
    1a2b…) » → la phrase seule. D'un module, le type de l'erreur et où lire son
-   message → '' : cela ne sert qu'à qui répare, et se replie. */
-const CALCUL_RATE = 'Ce chiffre n’a pas pu être calculé. Dans le menu ⋯ de la carte, cliquez sur « Recalculer ». Si '
-  + 'cela ne suffit pas, prévenez la personne qui maintient l’installation.';
+   message → '' : cela ne sert qu'à qui répare, et se replie.
+   `ou` : la phrase se lit sur la carte, dans son panneau (« Recalculer » y est déjà) ou à la projection. */
+const calculRate = (ou) => `Ce chiffre n’a pas pu être calculé. ${{ panneau: 'Cliquez sur « Recalculer ».',
+  projection: 'Quittez la présentation pour le recalculer.' }[ou] || 'Cliquez sur son titre, puis sur « Recalculer ».'
+} Si cela ne suffit pas, prévenez la personne qui maintient l’installation.`;
 function phraseDeCalcul(erreur) {
   const m = /^ErreurKpiSql: ([\s\S]+?)(?: \(définition [0-9a-f]+\))?$/.exec(String(erreur));
   return m ? m[1] : '';
 }
-function calculRateHtml(erreur) {
+function calculRateHtml(erreur, ou = 'carte') {
   const dite = phraseDeCalcul(erreur);
-  return `<div class="error">${dite ? escHtml(dite) : CALCUL_RATE + detailTechnique(erreur)}</div>`;
+  return `<div class="error">${dite ? escHtml(dite) : calculRate(ou) + detailTechnique(erreur)}</div>`;
 }
 
 /* Un KPI en SQL refusé à l'ouverture : la page le dit en clair, sans rien
@@ -3431,7 +3596,7 @@ function refusSql(statut, erreur) {
    tourne sur le serveur, et aucune valeur de cette définition n'est encore
    connue. La page attend `REESSAI_CALCUL_MS` et redemande, UNE fois ; au
    second refus, elle le dit (refusSql). `vivante()` (facultatif) : faux
-   quand la page a changé entre-temps — la fenêtre rouverte sur un autre
+   quand la page a changé entre-temps — le panneau rouvert sur un autre
    KPI — : rien ne se redemande. */
 const REESSAI_CALCUL_MS = 3000;
 
@@ -3520,8 +3685,9 @@ function ageSql(res) {
 function allerAuKpi(cle) {
   const k = kpiParCle(cle);
   if (!k) return;
-  // Sans onglet (un KPI en SQL), pas de domaine où aller : il s'ouvre dans sa fenêtre.
+  // Sans onglet (un KPI en SQL), pas de page où aller : son panneau s'ouvre.
   if (!k.tab) { ouvrirKpi(cle); return; }
+  location.hash = k.tab;
   showTab(k.tab, k.subtab);
   setTimeout(() => {
     const card = document.querySelector(`#body-${cle}`)?.closest('.card');
@@ -3532,101 +3698,137 @@ function allerAuKpi(cle) {
   }, 120);
 }
 
-/* Le KPI cité, DANS une fenêtre — pas une redirection. Vérifier un chiffre
-   ne doit pas coûter la place qu'on occupait : on regarde, on
-   ferme, on reprend sa ligne. Le lien « voir dans son onglet » reste là pour
-   qui veut le contexte complet. */
 /* ═══════════════════════════════════════════════════════════════════════
-   LA CARTE DÉPLIÉE — l'écran où l'on vérifie un chiffre
+   LE PANNEAU D'UN CHIFFRE
 
-   Tout ce qui justifie un chiffre, au même endroit, en deux colonnes.
-   À gauche : le détail avec sa bascule Graphe/Tableau (le tableau jumeau
-   existe pour tout graphe — lecture d'écran, impression, copie), puis
-   « ce que cette carte a AFFICHÉ » (les changements seuls ; chaque ligne
-   porte l'écart et la VERSION de la définition — la différence entre
-   « le monde a bougé » et « la définition a bougé »), puis la provenance
-   (le code réel du calcul : la requête vit dedans, il n'y a pas d'autre
-   vérité). À droite : les notes signées du badge, attachées au KPI et à
-   une période (la réponse s'écrit une fois, elle reparaît pour tous),
-   puis la lecture rédigée. En pied : Copier (le chiffre part AVEC sa
-   période), Exporter en CSV, Ouvrir dans son domaine, et la version
-   courante de la définition.
+   Un clic sur un chiffre ouvre, à droite de la page, tout ce qu'on en sait :
+   ce qu'il vaut, comment on le calcule, les règles qui en parlent, d'où il
+   vient ; le reste se déplie sous « Tout le détail ». La page reste là, sans
+   voile : un clic sur un autre chiffre le remplace, un clic à côté, la croix
+   ou Échap le ferme. Sur un téléphone, il prend tout l'écran.
 
-   Un chiffre SEUL monte dans l'en-tête (grand corps, delta) et le bloc
-   détail s'efface : l'historique prend la première place. Le magasin est
-   un confort — chaque section est sous garde, son absence ne casse pas
-   la fenêtre. L'ouverture COMPTE une consultation (agrégée, sans
-   identité) : c'est l'ouverture volontaire qui dit l'usage, pas
-   l'affichage en grille.
+   Une règle ou un formulaire s'ouvre dans le même panneau (`#kpi-vue`), à la
+   place du chiffre, qui attend dessous ; « ← » y revient. Un texte commencé
+   se garde jusqu'à son envoi (`_textesKpi`).
+
+   Chaque partie est sous garde : ce qui ne se lit pas ne casse pas le reste.
+   L'ouverture COMPTE une consultation (agrégée, sans identité) : c'est
+   l'ouverture volontaire qui dit l'usage, pas l'affichage en grille.
    ═══════════════════════════════════════════════════════════════════════ */
 
+const traitKpi = (d) => '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+  + `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+const CROIX_KPI = traitKpi('<path d="m6 6 12 12"/><path d="m18 6-12 12"/>');
+const RETOUR_KPI = traitKpi('<path d="M19 12H5"/><path d="m11 18-6-6 6-6"/>');
+const CHEVRON_KPI = traitKpi('<path d="m9 6 6 6-6 6"/>');
+
+// Le titre d'une partie du panneau ; `reglage` : ce qui se choisit sur la même ligne.
+const titreKpi = (texte, reglage = '') => `<div class="d-lab"><h3>${texte}</h3>${reglage}</div>`;
+const togKpi = (id) => `<div class="tog"${id ? ` id="${id}"` : ''}>
+    <button type="button" data-vue="graphe" aria-selected="true">Graphe</button>
+    <button type="button" data-vue="tableau" aria-selected="false">Tableau</button></div>`;
+
+/* Le panneau ouvert : `cle` et `k`, son chiffre ; `periode`, celle qu'il montre, en mots ; `calc`, le calcul du chiffre
+   montré ; `W` et `tables`, les règles qui en parlent et les tables qu'il lit, une fois lues. null : fermé. */
+let _panneauKpi = null;
+// Les textes commencés dans ses formulaires : fermer le panneau ne les perd pas.
+const _textesKpi = new Map();
+
 function construireFenetreKpi() {
-  const ov = document.createElement('div');
+  const ov = document.createElement('aside');
   ov.id = 'kpi-overlay';
+  ov.className = 'carte-depliee';
+  ov.setAttribute('aria-labelledby', 'kpi-titre');
   ov.innerHTML = `
-    <div class="kpi-dialog carte-depliee">
-      <div class="d-head">
-        <div class="d-id"><h2 id="kpi-titre"></h2>
-          <div class="per" id="kpi-auteur" hidden></div>
-          <div class="per" id="kpi-periode"></div>
-          <p class="lecteur-seul" id="kpi-annonce" role="status" aria-live="polite"></p></div>
-        <div class="d-num" id="kpi-num"></div>
-        <button class="x" id="kpi-close" title="Fermer (Échap)">✕</button>
+    <header class="pk-tete">
+      <span id="kpi-ici" hidden></span>
+      <button type="button" class="pk-lien" id="kpi-onglet" hidden></button>
+      <button type="button" class="pk-lien" id="kpi-retour" hidden></button>
+      <button type="button" class="x" id="kpi-close" title="Fermer (Échap)" aria-label="Fermer">${CROIX_KPI}</button>
+    </header>
+    <p class="lecteur-seul" id="kpi-annonce" role="status" aria-live="polite"></p>
+    <div class="pk-corps" id="kpi-corps">
+      <div class="pk-chiffre">
+        <h2 id="kpi-titre"></h2>
+        <p class="pk-doux" id="kpi-auteur" hidden></p>
+        <div class="pk-valeur"><div class="d-num" id="kpi-num"></div>
+          <button type="button" class="btn" id="kpi-copier">Copier</button></div>
+        <div class="pk-quand"><span id="kpi-variation"></span><span class="pk-doux" id="kpi-periode"></span></div>
+        <p class="pk-doux" id="kpi-hors" hidden>La période choisie en haut ne change pas ce chiffre.</p>
       </div>
-      <div class="d-corps">
-        <div class="d-cols">
-          <div class="d-left">
-            <div class="d-block" id="bloc-detail">
-              <div class="d-lab"><span>Le détail</span>
-                <div class="tog" id="kpi-tog" hidden>
-                  <button data-vue="graphe" aria-selected="true">Graphe</button>
-                  <button data-vue="tableau" aria-selected="false">Tableau</button>
-                </div></div>
-              <div class="d-vue" id="kpi-body"></div>
-              <div class="d-vue" id="kpi-jumeau" hidden></div>
-              <p class="chart-note kpi-coupe" id="kpi-coupe" hidden></p>
-            </div>
-            <div class="d-block" id="bloc-hist" hidden></div>
-            <div class="d-block" id="bloc-prov" hidden></div>
-          </div>
-          <div class="d-right">
-            <div class="d-block" id="bloc-reference" hidden></div>
-            <div class="d-block" id="bloc-notes" hidden></div>
-            <div class="d-block kpi-pied" id="kpi-pied" hidden></div>
-          </div>
+      <div id="bloc-detail">
+        <div class="tog" id="kpi-tog" hidden>
+          <button type="button" data-vue="graphe" aria-selected="true">Graphe</button>
+          <button type="button" data-vue="tableau" aria-selected="false">Tableau</button>
         </div>
+        <div class="d-vue" id="kpi-body"></div>
+        <div class="d-vue" id="kpi-jumeau" hidden></div>
+        <p class="chart-note" id="kpi-coupe" hidden></p>
       </div>
-      <div class="d-foot">
-        <button class="btn solid" id="kpi-copier">Copier le chiffre</button>
-        <button class="btn" id="kpi-csv" hidden>Exporter en CSV</button>
-        <button class="btn" id="kpi-onglet">Ouvrir dans son domaine →</button>
-        <button class="btn" id="kpi-epingler" hidden>Ajouter à Mon espace</button>
-        <span class="kpi-epingle-msg" id="kpi-epingle-msg" role="status" hidden></span>
-        <button class="btn btn-retirer" id="kpi-retirer" hidden>Retirer ce KPI</button>
-        <span class="kpi-retrait-msg" id="kpi-retrait-msg" role="status" hidden></span>
-        <span class="sp" id="kpi-def-cap"></span>
-      </div>
-    </div>`;
+      <div id="bloc-courbe" hidden></div>
+      <section class="d-block" id="kpi-pied" hidden></section>
+      <section class="d-block" id="bloc-reference" hidden></section>
+      <section class="d-block" id="bloc-regles" hidden></section>
+      <section class="d-block" id="bloc-source" hidden></section>
+      <details class="d-block" id="kpi-details">
+        <summary><span>Tout le détail</span><small id="kpi-details-dit"></small>${CHEVRON_KPI}</summary>
+        <div id="bloc-lecture" hidden></div>
+        <div id="bloc-hist" hidden></div>
+        <div id="bloc-notes" hidden></div>
+        <div id="bloc-prov" hidden></div>
+        <div id="bloc-place" hidden></div>
+        <div class="pk-actions">
+          <button type="button" class="btn" id="kpi-csv" hidden>Exporter en CSV</button>
+          <button type="button" class="btn btn-retirer" id="kpi-retirer-tableau" hidden>Retirer de ce tableau</button>
+          <button type="button" class="btn btn-retirer" id="kpi-retirer" hidden>Retirer ce KPI</button>
+          <span class="kpi-retrait-msg" id="kpi-retrait-msg" role="status" hidden></span>
+        </div>
+        <p class="chart-note" id="kpi-def-cap"></p>
+      </details>
+    </div>
+    <footer class="pk-pied" id="kpi-actions">
+      <button type="button" class="btn" id="kpi-epingler" hidden>Ajouter à Mon espace</button>
+      <button type="button" class="btn" id="kpi-faux" hidden>Ce chiffre me paraît faux</button>
+      <span class="kpi-epingle-msg" id="kpi-epingle-msg" role="status" hidden></span>
+    </footer>
+    <div class="pk-corps" id="kpi-vue" hidden></div>
+    <footer class="pk-pied" id="kpi-vue-pied" hidden></footer>`;
   document.body.appendChild(ov);
-  // Fermée, la fenêtre ne se redessine plus quand la période change ; le
-  // focus revient à ce qui l'avait avant l'ouverture.
-  const fermer = () => {
-    ov.style.display = 'none';
-    periodeDesabonner(ov.querySelector('#kpi-body'));
-    rendreFocusFenetreKpi();
-  };
-  ov.querySelector('#kpi-close').onclick = fermer;
-  ov.addEventListener('click', (e) => { if (e.target === ov) fermer(); });
+  ov.querySelector('#kpi-close').onclick = () => fermerFenetreKpi();
+  document.addEventListener('click', (e) => { if (clicACote(ov, e.target)) fermerFenetreKpi(); });
+  // À la capture : au moment où l'on juge, la fenêtre ou le menu qu'Échap va fermer est encore là.
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && ov.style.display === 'flex') fermer();
-  });
+    if (e.key === 'Escape' && ov.style.display === 'flex' && !echapEstPris()) fermerFenetreKpi();
+  }, true);
   return ov;
 }
 
-/* Le focus du clavier et la carte dépliée. Ouverte, elle le prend (sur
-   « Fermer ») : laissé derrière le voile — sur la carte, la barre de
-   période, le champ de ⌘K —, le Tab suivant y repartait. Fermée, elle le
-   rend à ce qui l'avait, s'il est encore dans la page. */
+// Du texte est-il choisi ? Le clic qui finit une sélection n'ouvre et ne ferme rien.
+function texteChoisi() {
+  const s = typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null;
+  return !!s && s.isCollapsed === false && !!String(s).trim();
+}
+
+/* Un clic À CÔTÉ du panneau : dans un blanc de la page, pas sur ce qui s'actionne ni sur ce qu'on lit (un tableau, un
+   graphique). Un autre chiffre remplace le panneau, il ne le ferme pas. */
+const PAS_A_COTE = 'a, button, input, select, textarea, label, summary, table, canvas, svg, .card.scalar, .card.jauge, '
+  + '[data-gokpi], '
+  + '#info-overlay, #sql-overlay, #rech-overlay, #pres-overlay';
+function clicACote(ov, cible) {
+  if (ov.style.display !== 'flex' || !cible || typeof cible.closest !== 'function') return false;
+  // Ce que le clic vient de remplacer n'est plus dans la page : il n'était pas à côté.
+  return cible.isConnected !== false && !ov.contains(cible) && !cible.closest(PAS_A_COTE) && !texteChoisi();
+}
+
+// Ce qu'Échap ferme d'abord : une fenêtre, la recherche, un menu, une carte qu'on déplace.
+function echapEstPris() {
+  const ouverte = (sel) => { const el = $(sel); return !!(el && el.style && el.style.display === 'flex'); };
+  return ['#info-overlay', '#sql-overlay', '#rech-overlay', '#pres-overlay'].some(ouverte) || !!_popOuvert
+    || !!(_ordreEtat && (_ordreEtat.saisie || _ordreEtat.glisse));
+}
+
+/* Le focus du clavier et le panneau. Ouvert, il le prend (sur son titre) ;
+   fermé, il le rend à ce qui l'avait, s'il est encore dans la page. */
 let _focusAvantKpi = null;
 
 function entrerDansFenetreKpi(ov) {
@@ -3637,23 +3839,103 @@ function entrerDansFenetreKpi(ov) {
   const rech = $('#rech-overlay');
   const dansRecherche = !!(actif && rech && typeof rech.contains === 'function' && rech.contains(actif));
   const retenu = dansRecherche ? _focusAvantRecherche : actif;
-  _focusAvantKpi = retenu && retenu !== document.body && !dedans ? retenu : null;
-  const fermer = ov.querySelector('#kpi-close');
-  if (fermer && typeof fermer.focus === 'function') {
-    try { fermer.focus(); } catch (_e) { /* un confort */ }
-  }
+  // D'un chiffre à l'autre sans quitter le panneau, le focus revient toujours à la page.
+  if (!dedans) _focusAvantKpi = retenu && retenu !== document.body ? retenu : null;
+  try { focaliser(ov.querySelector('#kpi-titre')); } catch (_e) { /* un confort */ }
 }
 
-function fermerFenetreKpi() {
-  const fermer = $('#kpi-close');
-  if (fermer) fermer.onclick();
+// Fermé, il ne se redessine plus quand la période change. `rendre` faux : la page change, le focus la suit.
+function fermerFenetreKpi(rendre = true) {
+  const ov = $('#kpi-overlay');
+  if (!ov || ov.style.display !== 'flex') return;
+  const cle = _panneauKpi ? _panneauKpi.cle : '';
+  ov.style.display = 'none';
+  _panneauKpi = null;
+  for (const id of ['#kpi-body', '#kpi-vue']) periodeDesabonner(ov.querySelector(id));
+  marquerCarteOuverte('');
+  if (rendre) rendreFocusFenetreKpi(cle);
+  else _focusAvantKpi = null;
 }
 
-function rendreFocusFenetreKpi() {
-  const avant = _focusAvantKpi;
+function rendreFocusFenetreKpi(cle) {
+  let avant = _focusAvantKpi;
   _focusAvantKpi = null;
-  if (!avant || avant.isConnected === false || typeof avant.focus !== 'function') return;
-  try { avant.focus(); } catch (_e) { /* un confort */ }
+  // La page s'est reposée entre-temps : le libellé de la même carte.
+  if (avant && avant.isConnected === false) avant = $(`[data-ouvrir="${cle}"]`);
+  if (!avant || typeof avant.focus !== 'function') return;
+  try { avant.focus({ preventScroll: true }); } catch (_e) { /* un confort */ }
+}
+
+// La carte du chiffre ouvert se voit dans la page.
+function marquerCarteOuverte(cle) {
+  document.querySelectorAll('#board .card').forEach((c) => {
+    if (c.classList) c.classList.toggle('ouverte', !!cle && c.getAttribute('data-cle') === cle);
+  });
+}
+
+// Pose `html` dans une partie du panneau et la montre ; rien à dire, elle se cache. → l'élément, ou null.
+function poserPartieKpi(id, html) {
+  const el = $(`#${id}`);
+  if (!el) return null;
+  el.innerHTML = html || '';
+  el.hidden = !html;
+  return el;
+}
+
+/* Une règle ou un formulaire, à la place du chiffre. `pied` : ses boutons.
+   Le chiffre reste dessous tel quel : « ← », son nom, y revient. */
+function montrerVueKpi(html, pied) {
+  const P = _panneauKpi;
+  const vue = $('#kpi-vue');
+  if (!P || !vue) return null;
+  $('#kpi-corps').hidden = true;
+  $('#kpi-actions').hidden = true;
+  $('#kpi-ici').hidden = true;
+  $('#kpi-onglet').hidden = true;
+  periodeDesabonner(vue);
+  vue.innerHTML = html;
+  vue.hidden = false;
+  vue.scrollTop = 0;
+  const bas = poserPartieKpi('kpi-vue-pied', pied);
+  const retour = $('#kpi-retour');
+  retour.innerHTML = `${RETOUR_KPI}<span>${escHtml(titreOrdre(P.cle))}</span>`;
+  retour.hidden = false;
+  retour.onclick = () => revenirAuChiffre();
+  // Ce qu'on écrit, sinon ce qui vient de se passer, sinon le titre.
+  focaliser(vue.querySelector('textarea, input, .pk-fait, .vue-alerte') || vue.querySelector('h2'));
+  return { vue, bas };
+}
+
+// `vers` : ce qui reprend le focus, à défaut le titre du chiffre.
+function revenirAuChiffre(vers) {
+  const vue = $('#kpi-vue');
+  if (!vue || vue.hidden) return;
+  periodeDesabonner(vue);
+  poserPartieKpi('kpi-vue', '');
+  poserPartieKpi('kpi-vue-pied', '');
+  $('#kpi-retour').hidden = true;
+  $('#kpi-corps').hidden = false;
+  $('#kpi-actions').hidden = false;
+  if (_panneauKpi) poserOngletKpi(_panneauKpi);
+  // Une règle de la liste repliée : la liste se rouvre dessus.
+  const liste = vers && vers.closest('details:not([open])');
+  if (liste) liste.open = true;
+  if (vers !== false) focaliser(vers || $('#kpi-titre'));
+}
+
+// L'onglet du chiffre, en tête du panneau : un lien vers sa page ; quand on y est, son nom seul.
+function poserOngletKpi(P) {
+  const { cle, k } = P;
+  const T = k.tab ? ((META && META.tabs) || []).find((t) => t && t.key === k.tab) : null;
+  const surPlace = !!k.tab && currentTab === k.tab && (!k.subtab || !currentSubtab || currentSubtab === k.subtab);
+  const nom = T ? String(T.label || '') : '';
+  const ici = $('#kpi-ici');
+  if (ici) { ici.textContent = surPlace ? nom : ''; ici.hidden = !ici.textContent; }
+  const onglet = $('#kpi-onglet');
+  onglet.textContent = nom ? `Voir dans « ${nom} »` : 'Voir dans son onglet';
+  // Sans onglet — un KPI en SQL —, pas de page où l'ouvrir : pas de lien.
+  onglet.hidden = !k.tab || surPlace;
+  onglet.onclick = () => { fermerFenetreKpi(false); allerAuKpi(cle); };
 }
 
 /* Une bascule à deux vues : les vues existent toutes, on n'en montre
@@ -3690,26 +3972,26 @@ function exporterCsv(nom, lignes) {
   URL.revokeObjectURL(a.href);
 }
 
-/* Une réponse tardive n'écrit pas dans la fenêtre rouverte entre-temps sur
+/* Une réponse tardive n'écrit pas dans le panneau rouvert entre-temps sur
    un autre KPI : sans ce numéro, le chiffre, les notes ou la requête d'un
    KPI s'afficheraient sous le titre du suivant. */
 let _seqKpiOuvert = 0;
 
 /* La consultation (`POST /api/kpi/<clé>/vu`) se compte une fois par
-   ouverture VOLONTAIRE : c'est elle qui dit l'usage. La carte restée
-   ouverte se rouvre à chaque changement de période (`rouverte`) — ces
-   réouvertures ne comptent pas ; une ouverture sortie avant son magasin
-   (erreur, « Rien sur cette période ») compte à sa première réouverture
-   qui y arrive. */
+   ouverture VOLONTAIRE : c'est elle qui dit l'usage. Le panneau resté
+   ouvert se rouvre à chaque changement de période (`rouverte`) — ces
+   réouvertures ne comptent pas ; une ouverture sans chiffre (erreur,
+   « Rien sur cette période ») compte à sa première réouverture qui en
+   montre un. */
 let _vuKpiOuvert = false;
 
-/* Ce que la carte dépliée ANNONCE à un lecteur d'écran (`#kpi-annonce`,
-   role="status") : pourquoi elle ne montre pas de chiffre — un refus, un
-   échec, une période sans données —, à l'ouverture comme quand elle se
+/* Ce que le panneau ANNONCE à un lecteur d'écran (`#kpi-annonce`,
+   role="status") : pourquoi il ne montre pas de chiffre — un refus, un
+   échec, une période sans données —, à l'ouverture comme quand il se
    rouvre sur une autre période (le corps remplacé, lui, ne s'annonce pas).
    La zone est PRÉSENTE avant le message (une zone posée avec son texte ne
    s'annonce pas) et hors du corps (ses graphiques ne s'annoncent pas) ;
-   vide (''), rien à dire : un chiffre se montre. Une fenêtre sans elle
+   vide (''), rien à dire : un chiffre se montre. Un panneau sans elle
    n'annonce rien. */
 function annoncerFenetreKpi(texte, bornes) {
   const zone = $('#kpi-annonce');
@@ -3718,10 +4000,10 @@ function annoncerFenetreKpi(texte, bornes) {
     ? [bornes ? `Période : ${periodeLibelle(bornes)}` : '', texte].filter(Boolean).join(' — ') : '';
 }
 
-/* La charge que montre la carte dépliée est-elle SANS données ? Un graphique
+/* La charge que montre le panneau est-elle SANS données ? Un graphique
    sans libellé (« Aucune donnée à tracer. »), une table sans ligne (« Rien
    sur cette période. » pour un KPI en SQL qui suit la période). `vue` : ce
-   que la fenêtre montre (chargeSql pour un KPI en SQL, la période découpée
+   que le panneau montre (chargeSql pour un KPI en SQL, la période découpée
    pour un module). Une carte d'instance (registerCard) se juge elle-même :
    ce qu'elle dessine ne se lit pas dans sa charge ; un KPI en SQL passe
    toujours par les rendus génériques. */
@@ -3733,17 +4015,38 @@ function chargeSansDonnees(k, vue) {
   return Array.isArray(vue.labels) && !vue.labels.length;
 }
 
+/* Un type qui se dessine lui-même, des onglets, un tableau de plus de cinq colonnes : trop serrés dans la largeur
+   d'un chiffre. `vue` : la charge, une fois lue. */
+function kpiEnLarge(k, vue) {
+  if (k.type === 'scalar' || k.type === 'jauge') return false;
+  return k.type === 'onglets' || (CARD_OPTIONS[k.type] || {}).depliee === 'rendu'
+    || (!estKpiSql(k) && !!CARD_RENDERERS[k.type])
+    || !!(vue && ((Array.isArray(vue.columns) && vue.columns.length > 5)));
+}
+
+/* Ouvre le panneau sur un chiffre. `rouverte` : le même, après une autre
+   période, un recalcul ou une validation — les règles déjà lues, la règle
+   ouverte et les textes commencés y restent. `tableau` : celui d'où il est
+   ouvert, quand on peut l'en retirer. */
 async function ouvrirKpi(cle, opts) {
   const k = kpiParCle(cle);
   if (!k) return;
+  const O = opts || {};
   const sql = estKpiSql(k);
   const seq = ++_seqKpiOuvert;
-  if (!(opts && opts.rouverte)) _vuKpiOuvert = false;
-  let ov = $('#kpi-overlay');
-  if (!ov) ov = construireFenetreKpi();
+  const ov = $('#kpi-overlay') || construireFenetreKpi();
+  const meme = O.rouverte === true && !!_panneauKpi && _panneauKpi.cle === cle;
+  if (!meme) {
+    _vuKpiOuvert = false;
+    revenirAuChiffre(false);
+    _panneauKpi = { cle, tableau: O.tableau || null, W: null, tables: [] };
+    if ($('#kpi-details')) $('#kpi-details').open = false;
+    if ($('#kpi-corps')) $('#kpi-corps').scrollTop = 0;
+  }
+  const P = Object.assign(_panneauKpi, { k, calc: null, code: '', periode: '', echec: '', courbe: false, note: '' });
   $('#kpi-titre').textContent = sql ? titreSql(k) : k.title;
   if (META.demo === true) $('#kpi-titre').insertAdjacentHTML('beforeend', ' ' + badgeExemple());
-  // Les marques, sans l'explication de « suit la période » : « Comprendre »
+  // Les marques, sans l'explication de « suit la période » : « Comment on le calcule »
   // la dit (comprendrePeriodeSql) — pas le titre, lu en entier.
   if (sql) $('#kpi-titre').insertAdjacentHTML('beforeend', ' ' + marquesSql(k, false));
   // Sous le titre d'un KPI en SQL : qui l'a écrit, et s'il est privé.
@@ -3758,14 +4061,20 @@ async function ouvrirKpi(cle, opts) {
   $('#kpi-periode').textContent = '';
   annoncerFenetreKpi('');
   $('#kpi-num').innerHTML = '';
-  /* « Copier le chiffre » reste inerte tant qu'aucun chiffre n'est montré :
-     un refus, une erreur, « Rien sur cette période » ne copient pas le KPI
-     ouvert juste avant. Inerte (aria-disabled), pas caché : le focus du
-     clavier posé sur lui ne se perd pas quand la fenêtre se rouvre sur une
-     autre période. Rétabli quand le chiffre s'affiche. */
+  if ($('#kpi-variation')) $('#kpi-variation').innerHTML = '';
+  if ($('#kpi-hors')) $('#kpi-hors').hidden = true;
+  /* « Copier » reste inerte tant qu'aucun chiffre n'est montré : un refus,
+     une erreur, « Rien sur cette période » ne copient pas le KPI ouvert
+     juste avant. Inerte (aria-disabled), pas caché : le focus du clavier
+     posé sur lui ne se perd pas quand le panneau se rouvre sur une autre
+     période. Un graphique, un tableau n'ont pas UN chiffre à copier. */
   const copier = $('#kpi-copier');
-  if (copier) { copier.onclick = null; copier.setAttribute('aria-disabled', 'true'); }
-  // La fenêtre rouverte sur un autre KPI : le rendu d'avant ne se rejoue plus,
+  if (copier) {
+    copier.onclick = null;
+    copier.setAttribute('aria-disabled', 'true');
+    if (!meme) copier.hidden = k.type !== 'scalar';
+  }
+  // Le panneau rouvert sur un autre KPI : le rendu d'avant ne se rejoue plus,
   // et une période encore en vol pour lui ne s'écrit pas sur le chargement.
   periodeDesabonner($('#kpi-body'));
   periodeNouveauJeton($('#kpi-body'));
@@ -3775,49 +4084,54 @@ async function ouvrirKpi(cle, opts) {
   $('#kpi-jumeau').innerHTML = '';
   $('#kpi-tog').hidden = true;
   $('#bloc-detail').hidden = false;
-  ['bloc-hist', 'bloc-prov', 'bloc-notes', 'kpi-pied'].forEach((id) => {
-    const b = $('#' + id); b.hidden = true; b.innerHTML = '';
-  });
+  ['bloc-courbe', 'bloc-hist', 'bloc-prov', 'kpi-pied'].forEach((id) => poserPartieKpi(id, ''));
+  if (!meme) {
+    ['bloc-regles', 'bloc-source', 'bloc-lecture', 'bloc-notes', 'bloc-place'].forEach((id) => poserPartieKpi(id, ''));
+  }
+  if (!meme && $('#kpi-details-dit')) $('#kpi-details-dit').textContent = '';
   $('#kpi-csv').hidden = true;
   $('#kpi-def-cap').textContent = '';
-  // Sans onglet — un KPI en SQL —, pas de domaine où l'ouvrir : pas de lien.
-  $('#kpi-onglet').hidden = !k.tab;
-  // Cachée pour ouvrir le domaine : son rendu ne suit plus la période (il se
-  // redessinerait, et redemanderait la route, derrière la page).
-  $('#kpi-onglet').onclick = () => {
-    ov.style.display = 'none';
-    periodeDesabonner($('#kpi-body'));
-    _focusAvantKpi = null;
-    allerAuKpi(cle);
-  };
+  if (!($('#kpi-vue') && !$('#kpi-vue').hidden)) poserOngletKpi(P);
   // Le retrait se juge à côté du calcul : un KPI dont la requête ne tourne
   // plus se retire quand même.
   poserRetraitSql(sql ? cle : null, k, seq);
   poserReferenceSql(sql ? k : null);
-  // Épingler à Mon espace : depuis ⌘K aussi, la carte dépliée porte le geste.
+  // Épingler à Mon espace : depuis ⌘K aussi, le panneau porte ce choix.
   poserEpingle(cle);
-  const dejaOuverte = ov.style.display === 'flex';
+  poserRetraitTableau(P);
+  poserPlace(cle);
+  const faux = $('#kpi-faux');
+  if (faux) { faux.hidden = !demandesServies(); faux.onclick = () => ouvrirSignalement(); }
+  // Les règles et l'explication ne dépendent pas de la valeur : elles se lisent pendant qu'elle se calcule.
+  poserCalculKpi(cle, k, seq);
+  if (!meme && typeof poserReglesKpi === 'function') poserReglesKpi(cle);
+  if (ov.classList) ov.classList.toggle('large', kpiEnLarge(k));
   ov.style.display = 'flex';
-  // Ouverte (pas rouverte par un changement de période) : le focus du
-  // clavier entre dans la fenêtre, et la fermeture le rend où il était.
-  if (!dejaOuverte) entrerDansFenetreKpi(ov);
-  // Depuis « Valider ce chiffre » : droit au formulaire, s'il se valide ; sinon le bloc dit pourquoi.
-  const aValider = opts && opts.valider ? $('#bloc-reference [data-ref="valider"]') : null;
-  if (aValider) aValider.onclick();
-  /* La fenêtre restée ouverte quand la période change — au clavier derrière
-     le voile, le mois qui tourne — se rouvre sur la nouvelle (seq+1 : la
-     suite d'avant s'arrête sur son numéro, seule la DERNIÈRE période
-     choisie s'écrit). Elle s'abonne DÈS l'ouverture, avant toute attente :
-     un changement pendant que sa charge ou la période demandée à la route
-     sont en vol, ou après une sortie « erreur » ou « Rien sur cette
-     période », ne se perd plus. Un KPI déclaré périodique s'abonne ici ;
-     tout autre, une fois sa charge lue (`suit`). */
+  marquerCarteOuverte(cle);
+  // Ouvert (pas rouvert par un changement de période) : le focus du
+  // clavier entre dans le panneau, et la fermeture le rend où il était.
+  if (!meme) entrerDansFenetreKpi(ov);
+  /* Le panneau reste ouvert quand la période change : il se rouvre sur la
+     nouvelle (seq+1 : la suite d'avant s'arrête sur son numéro, seule la
+     DERNIÈRE période choisie s'écrit). Il s'abonne DÈS l'ouverture, avant
+     toute attente : un changement pendant que sa charge ou la période
+     demandée à la route sont en vol, ou après une sortie « erreur » ou
+     « Rien sur cette période », ne se perd plus. Un KPI déclaré périodique
+     s'abonne ici ; tout autre, une fois sa charge lue (`suit`). */
   const body = $('#kpi-body');
   const suivrePeriode = () => periodeAbonner(body, () => {
     periodeDesabonner(body);
     if (seq === _seqKpiOuvert && ov.style.display !== 'none') ouvrirKpi(cle, { rouverte: true });
   }, true);
   if (periodeDeclaree(k)) suivrePeriode();
+  /* Pas de chiffre à montrer : `html` le dit à sa place, `dit` à un lecteur d'écran. Le reste du panneau se lit
+     quand même : ce qu'il valait, d'où il vient, comment le recalculer. */
+  const sansChiffre = (html, dit, bornes) => {
+    body.innerHTML = html;
+    annoncerFenetreKpi(dit, bornes);
+    poserSourceKpi();
+    chargerMagasin(cle, k, null, null, seq);
+  };
   let res;
   try {
     // Un KPI en SQL « en cours de calcul » se redemande une fois (lireKpiSql).
@@ -3827,13 +4141,17 @@ async function ouvrirKpi(cle, opts) {
     if (seq !== _seqKpiOuvert) return;
     if (e && e.status === 401) { location.reload(); return; }
     // Celui de la valeur canonique d'un KPI en SQL qui suit la période ne
-    // dit rien des autres périodes (canonEnEchec) : la fenêtre la suit.
+    // dit rien des autres périodes (canonEnEchec) : le panneau la suit.
     res = canonEnEchec(k, null, e);
     if (!res) {
       const echec = echecDeLecture(k, e);
-      $('#kpi-body').innerHTML = `<div class="error">${escHtml(echec)}${offreDAcces(e, cle)}</div>`;
-      brancherAcces($('#kpi-body'));
-      annoncerFenetreKpi(echec);
+      const html = `<div class="error">${escHtml(echec)}${offreDAcces(e, cle)}</div>`;
+      if (e && (e.status === 403 || e.status === 404)) {
+        // Refusé, ou disparu : le reste ne se lit pas non plus.
+        body.innerHTML = html;
+        annoncerFenetreKpi(echec);
+      } else sansChiffre(html, echec);
+      brancherAcces(body);
       return;
     }
   }
@@ -3869,39 +4187,42 @@ async function ouvrirKpi(cle, opts) {
   }
   // La période montrée, nommée AVANT toute sortie : « Rien sur cette
   // période » ou une erreur se disent pour CETTE période (comme la grille).
-  if (bornesVues) $('#kpi-periode').textContent = `Période : ${periodeLibelle(bornesVues)}`;
+  if (bornesVues) {
+    P.periode = periodeLibelle(bornesVues);
+    $('#kpi-periode').textContent = `Période : ${P.periode}`;
+  } else poserHorsPeriode(k, base);
   // La route qui refuse (`refus`) n'est pas un KPI qui dit ne pas savoir.
   if (dVue?.error) {
-    $('#kpi-body').innerHTML = dVue.refus === true ? `<div class="error">${escHtml(dVue.error)}</div>`
-      : sansReponse(dVue.error);
-    annoncerFenetreKpi(dVue.refus === true ? dVue.error : `Pas de chiffre à afficher. ${dVue.error}`, bornesVues);
+    sansChiffre(dVue.refus === true ? `<div class="error">${escHtml(dVue.error)}</div>` : sansReponse(dVue.error),
+      dVue.refus === true ? dVue.error : `Pas de chiffre à afficher. ${dVue.error}`, bornesVues);
     return;
   }
   if (res.error && !enEchec) {
-    $('#kpi-body').innerHTML = calculRateHtml(res.error);
-    annoncerFenetreKpi(phraseDeCalcul(res.error) || CALCUL_RATE, bornesVues);
+    sansChiffre(calculRateHtml(res.error, 'panneau'), phraseDeCalcul(res.error) || calculRate('panneau'), bornesVues);
     return;
   }
   if (!dVue || dVue.hidden) {
-    const rien = suit ? 'Rien sur cette période.' : 'Ce KPI ne s’applique pas en ce moment.';
-    $('#kpi-body').innerHTML = `<div class="dim">${escHtml(rien)}</div>`;
-    annoncerFenetreKpi(rien, bornesVues);
+    const rien = suit ? 'Rien sur cette période.' : 'Ce chiffre ne s’applique pas en ce moment.';
+    sansChiffre(`<div class="dim">${escHtml(rien)}</div>`, rien, bornesVues);
     return;
   }
   const d = dVue;
   // Le calcul du chiffre MONTRÉ : une période reçue de la route a le sien
-  // (sa date, sa durée) ; la valeur canonique et une variante, celui de
-  // la charge. La provenance et l'en-tête le lisent.
+  // (sa date) ; la valeur canonique et une variante, celui de la charge.
+  // « D'où ça vient » et la provenance le lisent.
   const calc = (d !== base && PERIODES_CALCULS.get(d)) || res;
-  // Ce que la fenêtre montre : la charge d'un module telle quelle (sur la
+  P.calc = calc;
+  P.code = calc === res ? etatDuCode(k, res) : '';
+  // Ce que le panneau montre : la charge d'un module telle quelle (sur la
   // période choisie), celle d'un KPI en SQL assainie (chargeSql) — son
   // en-tête et son tableau jumeau la lisent aussi.
   const vue = sql ? chargeSql(k.type, d) : periodeDecouper(d);
+  if (ov.classList) ov.classList.toggle('large', kpiEnLarge(k, vue));
   // Un KPI en SQL servi pendant un calcul : de quand date sa valeur (texte).
-  $('#kpi-periode').textContent = [bornesVues ? `Période : ${periodeLibelle(bornesVues)}` : '',
+  $('#kpi-periode').textContent = [P.periode ? `Période : ${P.periode}` : '',
     (sql && ageSql(calc)) || (d && d.subtitle) || ''].filter(Boolean).join(' · ');
   // Un chiffre SEUL monte dans l'en-tête : le corps n'aurait que lui à
-  // répéter — le bloc détail s'efface, l'historique prend sa place. Un type
+  // répéter — il s'efface, ses valeurs passées prennent la place. Un type
   // qui se déclare `depliee: 'rendu'` (un compte, une cascade) porte sa
   // valeur canonique sans s'y réduire : il se rend en entier.
   const scalaire = d && d.value !== undefined && !Array.isArray(d.labels)
@@ -3912,92 +4233,241 @@ async function ouvrirKpi(cle, opts) {
   // reste inerte, et chargerMagasin ne pose ni bascule ni tableau jumeau.
   const sansDonnees = !scalaire && chargeSansDonnees(k, vue);
   if (scalaire) {
-    let delta = '';
-    if (vue.delta_pct !== null && vue.delta_pct !== undefined) {
-      const bonEnHaut = (vue.good_direction || 'up') === 'up';
-      const bon = (vue.delta_pct >= 0) === bonEnHaut;
-      delta = `<span><span class="delta ${bon ? 'good' : 'bad'}">${
-        vue.delta_pct > 0 ? '+' : ''}${fmtHtml(vue.delta_pct)} %</span></span>`;
+    if (vue.delta_pct !== null && vue.delta_pct !== undefined && $('#kpi-variation')) {
+      $('#kpi-variation').innerHTML = evolutionHtml(vue);
     }
-    $('#kpi-num').innerHTML = `<b>${fmtHtml(vue.value)}<span class="unit"> ${
-      texteHtml(vue.unit || '')}</span></b>${delta}`;
+    $('#kpi-num').innerHTML = `<b>${fmtHtml(vue.value)}<span class="unit"> ${texteHtml(vue.unit || '')}</span></b>`;
     $('#bloc-detail').hidden = true;
+    // Une tuile montre sa courbe sans légende : le panneau la reprend en grand, avec la note qui la dit.
+    const courbe = Array.isArray(vue.serie) && typeof etincelle === 'function'
+      ? etincelle(vue.serie, { objectif: vue.objectif, etat: vue.etat, largeur: 404, hauteur: 76 }) : '';
+    P.courbe = !!courbe;
+    P.note = vue.note ? `<p class="chart-note">${texteHtml(majuscule(String(vue.note)))}</p>` : '';
+    if (courbe || P.note) poserPartieKpi('bloc-courbe', courbe + P.note);
   } else {
-    // `kpi_${cle}` et non `cle` : sans préfixe, le graphique de la fenêtre
-    // écraserait celui de la carte du même KPI resté derrière. La charge
+    // `kpi_${cle}` et non `cle` : sans préfixe, le graphique du panneau
+    // écraserait celui de la carte du même KPI restée à côté. La charge
     // canonique (`base`) : rendreKpi y choisit lui-même la période.
     rendreKpi(k, body, suit ? base : d, `kpi_${cle}`);
   }
-  /* rendreKpi vient d'abonner son propre redessin : la fenêtre reprend
-     l'abonnement — elle se ROUVRE sur la nouvelle période, son en-tête,
-     son tableau jumeau et « Copier » lisent les bornes qu'elle montre (le
-     graphique seul ne la suivrait pas). */
+  /* rendreKpi vient d'abonner son propre redessin : le panneau reprend
+     l'abonnement — il se ROUVRE sur la nouvelle période, son en-tête,
+     son tableau jumeau et « Copier » lisent les bornes qu'il montre (le
+     graphique seul ne les suivrait pas). */
   if (suit) suivrePeriode();
   // Sans données : la phrase que le rendu pose, annoncée.
   if (sansDonnees) {
     annoncerFenetreKpi(body.querySelector('.periode-vide, .rendu-vide')?.textContent.trim()
       || 'Aucune donnée à montrer.', bornesVues);
   }
-  // Coupée, la charge MONTRÉE le dit : la fenêtre aussi — la coupure de la
+  // Coupée, la charge MONTRÉE le dit : le panneau aussi — la coupure de la
   // valeur canonique ne vaut pas pour une période de la route.
   if (sql && coupe && ((d === base && res.truncated === true) || (d && d.truncated === true))) {
     coupe.textContent = `${(d?.rows || d?.labels || []).length} premières lignes : la requête en `
       + 'rend davantage, le détail s’arrête là.';
     coupe.hidden = false;
   }
-  // Copier : la fenêtre connaît le chiffre même quand la carte de la
-  // grille n'est pas dans l'onglet courant (ouverture par ⌘K).
-  // Ce qu'elle copie est ce qu'ELLE montre (copierChiffre) : son chiffre —
+  // Ce que « Copier » emporte est ce que le PANNEAU montre : son chiffre —
   // en tête, ou dans son rendu pour un type rendu en entier —, sa période et
-  // la ligne de son calcul, jamais ceux de la carte de la grille.
-  if (copier && !sansDonnees) {
-    const texteDuRendu = (sel) => body.querySelector(sel)?.textContent.trim() || '';
+  // la date de son calcul, jamais ceux de la carte de la grille.
+  const texteDuRendu = (sel) => body.querySelector(sel)?.textContent.trim() || '';
+  const chiffre = scalaire ? fmt(d.value) + (d.unit ? ' ' + d.unit : '') : texteDuRendu('.big');
+  if (copier) copier.hidden = !chiffre;
+  if (copier && chiffre && !sansDonnees) {
     copier.onclick = () => copierChiffre(cle, copier, {
-      val: scalaire ? (fmt(d.value) + (d.unit ? ' ' + d.unit : '')) : texteDuRendu('.big'),
+      val: chiffre,
       sous: (d && d.subtitle) || (scalaire ? '' : texteDuRendu('.subtitle')),
       periode: bornesVues,
-      meta: ligneDeCalcul(calc) + (calc === res ? etatDuCode(k, res) : ''),
+      meta: ligneDeCalcul(calc) + P.code,
     });
     copier.removeAttribute('aria-disabled');
   }
-  // La lecture rédigée : vérifier un chiffre, c'est vouloir sa lecture
-  // autant que sa courbe — rouvrir un second dialogue ferait perdre le
-  // KPI qu'on venait regarder.
-  const pieds = [];
-  if (k.explique) {
-    try {
-      const r = await fetch(`/api/explication/${cle}`);
-      if (r.ok) {
-        const exp = await r.json();
-        pieds.push(`<h4>💡 Comment ça marche</h4>${escHtml(exp.theorie)}`);
-        pieds.push(`<h4>📊 Ce que disent les chiffres</h4>${escHtml(exp.interpretation)}`
-          + (exp.date ? `<br><em>lecture rédigée le ${escHtml(dateCompte(exp.date))}</em>` : ''));
-      }
-    } catch { /* l'explication est un plus : son absence ne casse rien */ }
-    if (seq !== _seqKpiOuvert) return;
-  }
-  if (sql) pieds.push(escHtml(`${COMPRENDRE_SQL} ${etatSql(k).dit}`));
-  if (sql && periodeDeclaree(k) === 'serveur') pieds.push(escHtml(comprendrePeriodeSql(bornesVues)));
-  const description = sql ? texteKpi(k.description) : k.description;
-  if (description) pieds.push(escHtml(description));
-  if (pieds.length) {
-    const pied = $('#kpi-pied');
-    pied.innerHTML = '<div class="d-lab"><span>Comprendre</span></div>'
-      + pieds.map((x) => `<p>${x}</p>`).join('');
-    pied.hidden = false;
-  }
-  chargerMagasin(cle, k, vue, calc, seq);
-}
-
-/* `seq` : le numéro de la fenêtre (ouvrirKpi) — une section qui arrive
-   après qu'elle s'est rouverte sur un autre KPI ne s'écrit pas. */
-async function chargerMagasin(cle, k, data, calc, seq) {
-  const perimee = () => seq !== undefined && seq !== _seqKpiOuvert;
+  poserSourceKpi();
   if (!_vuKpiOuvert) {
     _vuKpiOuvert = true;
     try { fetch(`/api/kpi/${cle}/vu`, { method: 'POST' }); } catch (_e) { /* agrégat */ }
   }
+  chargerMagasin(cle, k, vue, calc, seq);
+}
 
+/* Sur une page qui a une période, un chiffre qui ne la suit pas le dit. */
+function poserHorsPeriode(k, d) {
+  const p = $('#kpi-hors');
+  if (!p) return;
+  p.hidden = !periodeDuPlateau() || TYPES_SANS_PERIODE.has(k.type);
+  p.textContent = !estKpiSql(k) && periodeDeclaree(k) === 'mensuel' && !chargeSuitPeriode(d)
+    ? 'Ce chiffre ne suit pas encore la période choisie en haut. Cliquez sur « Recalculer ».'
+    : 'La période choisie en haut ne change pas ce chiffre.';
+}
+
+/* « Comment on le calcule » : l'explication rédigée du module s'il en a une
+   (`/api/explication/<clé>`), puis sa description. D'un KPI en SQL, sa
+   description, ce qu'il vaut et la période qu'il montre. Une explication qui
+   ne se lit pas le dit : elle existe, « Personne ne l'a encore écrit »
+   mentirait. */
+async function poserCalculKpi(cle, k, seq) {
+  const P = _panneauKpi;
+  const sql = estKpiSql(k);
+  const description = sql ? escHtml(texteKpi(k.description)) : texteEnrichi(texteKpi(k.description));
+  const doux = sql ? [etatSql(k).dit, periodeDeclaree(k) === 'serveur' ? comprendrePeriodeSql(periodeBornes()) : '']
+    .filter(Boolean).join(' ') : '';
+  const poser = (exp) => {
+    const E = exp && typeof exp === 'object' ? exp : {};
+    const dits = [escHtml(texteKpi(E.theorie)), description].filter(Boolean).map((x) => `<p>${x}</p>`);
+    const rien = E.echec ? '' : E.attente ? '<p class="loading">chargement…</p>'
+      : '<p class="pk-doux">Personne ne l’a encore écrit. Le code du calcul est dans « Tout le détail ».</p>';
+    // Deux textes qui font ensemble plus d'une douzaine de lignes : le second se déplie, les règles restent en vue.
+    const long = dits.length > 1 && dits.join('').length > 700;
+    poserPartieKpi('kpi-pied', titreKpi('Comment on le calcule')
+      + (long ? `${dits[0]}<details class="pk-autres"><summary>Lire la suite</summary>${dits[1]}</details>`
+        : dits.join('') || rien)
+      + (E.echec ? `<p class="pk-doux">L’explication n’a pas pu être lue. ${escHtml(E.echec)}</p>` : '')
+      + (doux ? `<p class="pk-doux">${escHtml(doux)}</p>` : ''));
+    poserPartieKpi('bloc-lecture', texteKpi(E.interpretation) ? titreKpi('Ce que disent les chiffres')
+      + `<p>${escHtml(E.interpretation)}</p>${E.date ? `<p class="chart-note">Écrit le ${escHtml(dateCompte(E.date))}.</p>`
+        : ''}` : '');
+  };
+  poser({ attente: k.explique === true });
+  if (!k.explique) return;
+  if (!P.explication) {
+    P.explication = jget(`/api/explication/${cle}`).catch((e) => {
+      // Un échec se redemande à la prochaine lecture ; un 404 : il n'y en a pas.
+      P.explication = null;
+      return e && e.status === 404 ? null : { echec: e && e.erreur ? phraseCapitale(e.erreur) : SERVEUR_MUET };
+    });
+  }
+  const exp = await P.explication;
+  if (seq === _seqKpiOuvert) poser(exp);
+}
+
+/* « D'où ça vient » : les tables que lit le chiffre, par le nom que
+   l'entreprise leur a donné dans « Données », et la date de son calcul. Une
+   table sans nom ne se cite pas ici : son nom technique est dans « Code du
+   calcul ». */
+function poserSourceKpi() {
+  const P = _panneauKpi;
+  if (!P) return;
+  const noms = [...new Set(P.tables.map((t) => texteKpi(t.nom)).filter(Boolean))];
+  const quand = P.calc && P.calc.computed_at ? `Calculé ${quandDit(texteKpi(P.calc.computed_at))}` : '';
+  const code = P.code ? `${majuscule(P.code.replace(/^ · /, ''))}.` : '';
+  const bloc = poserPartieKpi('bloc-source', `${titreKpi('D’où ça vient')}
+    <div class="pk-source"><div>
+        ${noms.length ? `<p>${escHtml(noms.join(', '))}</p>` : ''}
+        ${quand ? `<p class="pk-doux">${escHtml(quand)}</p>` : ''}
+        ${code ? `<p class="pk-doux">${escHtml(code)}</p>` : ''}</div>
+      <button type="button" class="pk-lien" data-kpi="recalculer">Recalculer</button></div>
+    <p class="form-msg" role="status" aria-live="polite">${escHtml(P.echec)}</p>`);
+  const b = bloc && bloc.querySelector('[data-kpi="recalculer"]');
+  if (b) b.onclick = () => recalculerKpi(b);
+}
+
+/* « Recalculer » : la carte de la page, quand elle y est (elle se met à jour
+   avec lui), sinon le chiffre seul. Le panneau se rouvre ensuite sur la
+   nouvelle valeur ; un échec se dit dessous, et l'ancienne reste. */
+async function recalculerKpi(b) {
+  const P = _panneauKpi;
+  if (!P || b.disabled) return;
+  const { cle, k } = P;
+  b.disabled = true;
+  b.textContent = 'Calcul en cours…';
+  let echec = '';
+  if ($(`#body-${cle}`)) echec = await loadKpi(k, true);
+  else {
+    periodeOublier(cle);
+    try {
+      await (estKpiSql(k) ? lireKpiSql(`/api/kpi/${cle}?refresh=1`) : jget(`/api/kpi/${cle}?refresh=1`));
+    } catch (e) {
+      if (e && e.status === 401) { location.reload(); return; }
+      echec = echecDuRecalcul(k, e);
+    }
+  }
+  if (_panneauKpi !== P) return;
+  await ouvrirKpi(cle, { rouverte: true });
+  if (_panneauKpi !== P) return;
+  P.echec = echec || '';
+  if (P.echec) poserSourceKpi();
+  rendreLeFocus($('#bloc-source [data-kpi="recalculer"]'));
+}
+
+// La valeur d'un chiffre seul, en texte, sur la période choisie ; '' : pas de valeur à dire.
+async function valeurCourte(cle) {
+  const k = kpiParCle(cle);
+  if (!k) return '';
+  try {
+    const res = await (estKpiSql(k) ? lireKpiSql(`/api/kpi/${cle}`) : jget(`/api/kpi/${cle}`));
+    const base = res && !res.error ? res.data : null;
+    if (!base || typeof base !== 'object') return '';
+    const d = base.periode === 'serveur' || periodeAttendueServeur(k, base) ? await periodeResoudre(cle, base)
+      : periodeDecouper(base);
+    if (!d || d.error || d.hidden || d.value === undefined || d.value === null) return '';
+    return `${fmt(d.value)}${texteKpi(d.unit) ? ` ${texteKpi(d.unit)}` : ''}`;
+  } catch (_e) { return ''; }
+}
+
+// La passerelle n'a pas attendu la fin (504, 524) : le calcul, lui, continue sur le serveur.
+function echecDuRecalcul(k, e) {
+  return e && typeof e.erreur !== 'string' && (e.status === 504 || e.status === 524) ? CALCUL_LONG : echecDeLecture(k, e);
+}
+
+/* « Ce chiffre me paraît faux » : ce qui ne va pas, avec les mots de la
+   personne. Le chiffre et la période qu'elle a sous les yeux partent avec. */
+function ouvrirSignalement() {
+  const P = _panneauKpi;
+  if (!P) return;
+  const garde = `faux:${P.cle}`;
+  const V = montrerVueKpi(`<form id="kpi-form" class="pk-form" autocomplete="off">
+      <h2>Ce chiffre me paraît faux</h2>
+      <label>Que se passe-t-il ?<textarea name="texte" rows="6" maxlength="4000">${
+  escHtml(_textesKpi.get(garde) || '')}</textarea></label>
+      <p class="pk-doux">Votre demande part à la personne qui peut vous répondre.</p>
+      <p class="form-msg" role="status" aria-live="polite"></p></form>`,
+  `<button type="submit" form="kpi-form" class="btn solid">Envoyer</button>
+      <button type="button" class="btn" data-kpi="annuler">Annuler</button>`);
+  const form = V.vue.querySelector('form');
+  const champ = form.querySelector('textarea');
+  const envoyer = V.bas.querySelector('[type="submit"]');
+  const msg = form.querySelector('.form-msg');
+  champ.oninput = () => _textesKpi.set(garde, champ.value);
+  V.bas.querySelector('[data-kpi="annuler"]').onclick = () => { _textesKpi.delete(garde); revenirAuChiffre($('#kpi-faux')); };
+  form.onsubmit = async (ev) => {
+    if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+    const texte = texteDuChamp(form, 'texte').trim();
+    if (!texte) { direMessage(msg, 'Écrivez ce qui ne va pas.'); focaliser(champ); return; }
+    envoyer.disabled = true;
+    direMessage(msg, '');
+    const d = await deposerDemande({ sujet: P.cle, periode: P.periode }, texte);
+    envoyer.disabled = false;
+    if (d === null) return;
+    if (typeof d === 'string') { direMessage(msg, d); rendreLeFocus(envoyer); return; }
+    _textesKpi.delete(garde);
+    // Le panneau a pu être fermé, ou rouvert sur un autre chiffre, pendant l'envoi.
+    if (_panneauKpi === P && form.parentNode) {
+      montrerVueKpi(htmlDemandePartie(d), '');
+      brancherDemandePartie($('#kpi-vue'));
+    }
+  };
+}
+
+// La demande est partie : ce qui se passe ensuite, et où la suivre. Qui y répond lui-même la retrouve dans « Demandes ».
+function htmlDemandePartie(d) {
+  return `<div class="pk-fait" role="status">${typeof iconeVue === 'function' ? iconeVue('coche') : ''}<div>${
+    d.etat === 'acceptee' ? 'C’est noté. La demande vous attend dans « Demandes ».'
+      : `Demande envoyée. ${escHtml(d.aQui ? `${d.aQui} va vous répondre. ` : '')}Vous suivez la réponse dans « Demandes ».`}
+      <button type="button" class="pk-lien" data-demande="${d.id}">Voir ma demande</button></div></div>`;
+}
+
+function brancherDemandePartie(racine) {
+  racine.querySelectorAll('[data-demande]').forEach((b) => {
+    b.onclick = () => { fermerFenetreKpi(false); ouvrirDemande(b.getAttribute('data-demande')); };
+  });
+}
+
+/* Le reste, dans « Tout le détail » : les valeurs passées, les notes de
+   l'équipe, le code, l'export. `data` : la charge montrée ; null, il n'y en a
+   pas. `seq` : le numéro du panneau (ouvrirKpi) — une partie qui arrive
+   après qu'il s'est rouvert sur un autre KPI ne s'écrit pas. */
+async function chargerMagasin(cle, k, data, calc, seq) {
+  const perimee = () => seq !== undefined && seq !== _seqKpiOuvert;
   // ── Graphe | Tableau : le tableau jumeau de tout graphe ──
   // Un graphe sans libellé (« Aucune donnée à tracer ») n'en a pas : ni
   // bascule au-dessus d'un tableau vide, ni CSV réduit à son en-tête.
@@ -4011,18 +4481,20 @@ async function chargerMagasin(cle, k, data, calc, seq) {
       <thead><tr>${tetes.map((t) => `<th>${escHtml(t)}</th>`).join('')}</tr></thead>
       <tbody>${lignes.map((lg) => `<tr><td>${escHtml(lg[0])}</td>${lg.slice(1)
     .map((v) => `<td class="n">${fmtHtml(v)}</td>`).join('')}</tr>`).join('')}</tbody>
-      </table></div>
-      <p class="chart-note">Les mêmes chiffres en tableau, pour les lire à l’écran,
-      les imprimer ou les copier.</p>`;
+      </table></div>`;
     const tog = $('#kpi-tog');
     tog.hidden = false;
     brancherTog(tog, (vue) => {
       $('#kpi-body').hidden = vue !== 'graphe';
       $('#kpi-jumeau').hidden = vue !== 'tableau';
     });
+  } else if (data && Array.isArray(data.columns) && Array.isArray(data.rows) && data.rows.length) {
+    // Un tableau s'exporte en entier, toutes ses pages, une ligne de groupe par son nom.
+    lignesCsv = [data.columns.map(texteLu), ...data.rows.map((r) => (Array.isArray(r)
+      ? r.map((v) => (typeof v === 'number' ? v : texteLu(v))) : [texteLu(r && r.groupe)]))];
   }
 
-  // ── Ce que cette carte a affiché : l'historique des changements ──
+  // ── Les valeurs passées : l'historique des changements ──
   try {
     const r = await fetch(`/api/kpi/${cle}/historique`);
     if (r.ok) {
@@ -4062,29 +4534,35 @@ async function chargerMagasin(cle, k, data, calc, seq) {
             <td class="n">${quoi}</td><td class="n">${ecart}</td>
             <td class="n">v${x.version}${x.defChange ? ' ←' : ''}</td></tr>`;
         }).join('');
-        const datesDef = h.filter((x) => x.defChange)
-          .map((x) => escHtml(dateCompte(x.vu_le)));
-        const grapheable = numeriques.length >= 3;
+        // Le calcul a changé, et le chiffre avec lui. Un tableau n'a pas de valeur : son résumé en tient lieu.
+        const dit = (x) => (typeof x.valeur === 'number' ? x.valeur : x.resume);
+        const datesDef = h.filter((x, i) => x.defChange && dit(x) !== dit(h[i + 1])).map((x) => escHtml(dateCompte(x.vu_le)));
+        const sauts = datesDef.length ? ` Le calcul a changé le ${datesDef.join(', le ')} : le saut à ${
+          datesDef.length > 1 ? 'ces dates' : 'cette date'} vient de là.` : '';
+        const grapheable = numeriques.length >= 3 && new Set(numeriques.map((x) => x.valeur)).size > 1;
+        // Un chiffre seul, que la période ne change pas : sa courbe se voit d'emblée, le tableau reste dans le détail.
+        const enTete = grapheable && !!$('#bloc-courbe') && !!data && $('#bloc-detail').hidden === true
+          && !(_panneauKpi && (_panneauKpi.periode || _panneauKpi.courbe));
         const bloc = $('#bloc-hist');
-        bloc.innerHTML = `<div class="d-lab"><span>Ce que cette carte a affiché</span>
-          ${grapheable ? `<div class="tog" id="hist-tog">
-            <button data-vue="graphe" aria-selected="true">Graphe</button>
-            <button data-vue="tableau" aria-selected="false">Tableau</button>
-          </div>` : ''}</div>
-          <div class="d-vue" id="hist-graphe"${grapheable ? '' : ' hidden'}></div>
-          <div class="d-vue table-scroll" id="hist-table"${grapheable ? ' hidden' : ''}>
-          <table class="tbl"><thead><tr><th>Calculé le</th><th>Valeur affichée</th>
-          <th>Écart</th><th>Définition</th></tr></thead>
+        bloc.innerHTML = `${titreKpi('Valeurs passées', grapheable && !enTete ? togKpi('hist-tog') : '')}
+          <div class="d-vue" id="hist-graphe"${grapheable && !enTete ? '' : ' hidden'}></div>
+          <div class="d-vue table-scroll" id="hist-table"${grapheable && !enTete ? ' hidden' : ''}>
+          <table class="tbl"><thead><tr><th>Calculé le</th><th>Valeur</th>
+          <th>Écart</th><th>Calcul</th></tr></thead>
           <tbody>${lignes}</tbody></table></div>
-          <p class="chart-note">Seuls les changements sont notés. Une ligne
-          marquée « ← » signale un changement du calcul, pas de l’activité.${datesDef.length ? ` Définition modifiée le ${
-  datesDef.join(', le ')} — les sauts à ces dates viennent du calcul.` : ''}${
-  k && k.periode === 'serveur' ? ' Pour cette carte, la liste suit le chiffre du dernier mois complet, sauf mention '
-    + 'contraire. Il ne dépend pas de la période choisie.' : ''}</p>`;
+          <p class="chart-note">Seuls les changements sont notés.${h.some((x) => x.defChange) ? ' Une ligne marquée « ← » : '
+            + 'c’est le calcul qui a changé, pas l’activité.' : ''}${enTete ? '' : sauts}${k && k.periode === 'serveur'
+  ? ' La liste suit le chiffre du dernier mois complet, sauf mention contraire. Elle ne dépend pas de la période choisie.' : ''}</p>`;
         bloc.hidden = false;
         if (grapheable) {
           const serieHist = h.slice().reverse();
-          const hoteHist = $('#hist-graphe');
+          let hoteHist = $('#hist-graphe');
+          if (enTete) {
+            poserPartieKpi('bloc-courbe', `<div class="d-vue" id="courbe-graphe"></div>
+              <p class="chart-note">Ses valeurs depuis le ${escHtml(dateCompte(serieHist[0].vu_le))}.${sauts}</p>${
+  (_panneauKpi && _panneauKpi.note) || ''}`);
+            hoteHist = $('#courbe-graphe');
+          }
           const chargeHist = {
             labels: serieHist.map((x) => dateCompte(x.vu_le)),
             series: [{ name: 'valeur affichée',
@@ -4094,19 +4572,21 @@ async function chargerMagasin(cle, k, data, calc, seq) {
           const dessinerHist = () => renderChart(hoteHist, chargeHist, 'line', `hist_${cle}`);
           retenirRendu(hoteHist, dessinerHist);
           dessinerHist();
-          brancherTog($('#hist-tog'), (vue) => {
-            $('#hist-graphe').hidden = vue !== 'graphe';
-            $('#hist-table').hidden = vue !== 'tableau';
-          });
+          if (!enTete) {
+            brancherTog($('#hist-tog'), (vue) => {
+              $('#hist-graphe').hidden = vue !== 'graphe';
+              $('#hist-table').hidden = vue !== 'tableau';
+            });
+          }
         }
         // La version courante, en pied : « définition v3 · depuis le … » —
         // pour un KPI en SQL, la seule que la page connaît : la courante.
         const depuis = (h.find((x) => x.defChange) || h[h.length - 1] || {});
         $('#kpi-def-cap').textContent = estKpiSql(k)
-          ? `définition actuelle · depuis le ${dateCompte(depuis.vu_le)}`
-          : `définition v${h[0].version} · depuis le ${dateCompte(depuis.vu_le)}`;
+          ? `Même calcul depuis le ${dateCompte(depuis.vu_le)}.`
+          : `Calcul v${h[0].version}, depuis le ${dateCompte(depuis.vu_le)}.`;
         if (!lignesCsv) {
-          lignesCsv = [['Calculé le', 'Valeur affichée', 'Écart', 'Définition'],
+          lignesCsv = [['Calculé le', 'Valeur', 'Écart', 'Calcul'],
             ...h.map((x) => [(x.vu_le || '').slice(0, 16),
               typeof x.valeur === 'number' ? x.valeur : resumeHistorique(x.resume),
               '', `v${x.version}`])];
@@ -4122,7 +4602,7 @@ async function chargerMagasin(cle, k, data, calc, seq) {
     b.onclick = () => exporterCsv(cle, lignesCsv);
   }
 
-  // ── Ce qu'on en sait : les notes signées ──
+  // ── Les notes signées de l'équipe ──
   try {
     const r = await fetch(`/api/kpi/${cle}/notes`);
     if (r.ok) {
@@ -4135,16 +4615,16 @@ async function chargerMagasin(cle, k, data, calc, seq) {
   } catch (_e) { /* idem */ }
   if (perimee()) return;
 
-  // ── D'où vient ce chiffre : la provenance ──
+  // ── Le code du calcul ──
   const prov = $('#bloc-prov');
   if (estKpiSql(k)) { await provenanceSql(prov, cle, k, calc, perimee); return; }
-  prov.innerHTML = `<div class="d-lab"><span>D'où vient ce chiffre</span></div>
-    <dl class="meta-kv"><dt>Nom technique</dt><dd>${escHtml(cle)}</dd>
-      <dt>Calculé le</dt><dd>${escHtml(dateCompte(calc.computed_at, true))}</dd></dl>
-    <details class="prov"><summary>Voir le code exécuté</summary>
+  prov.innerHTML = `${titreKpi('Code du calcul')}
+    <dl class="meta-kv"><dt>Nom technique</dt><dd>${escHtml(cle)}</dd>${calc && calc.computed_at ? `
+      <dt>Calculé le</dt><dd>${escHtml(dateCompte(calc.computed_at, true))}</dd>` : ''}</dl>
+    <details class="prov"><summary>Voir le code</summary>
       <div class="in"><div class="loading">chargement…</div></div></details>
-    <p class="chart-note">Ce code est la définition exacte du chiffre : ce qu’il compte, et ce
-    qu’il écarte. Il s’affiche selon vos droits.</p>`;
+    <p class="chart-note">C’est la définition exacte du chiffre : ce qu’il compte, et ce qu’il écarte. Elle s’affiche
+    selon vos droits.</p>`;
   prov.hidden = false;
   const det = prov.querySelector('details');
   det.addEventListener('toggle', async () => {
@@ -4154,9 +4634,11 @@ async function chargerMagasin(cle, k, data, calc, seq) {
       const r = await fetch(`/api/kpi/${cle}/source`);
       if (!r.ok) throw new Error(r.status);
       const src = await r.json();
+      const tables = _panneauKpi && _panneauKpi.cle === cle ? _panneauKpi.tables.map((t) => texteKpi(t.table)).filter(Boolean) : [];
       prov.querySelector('.meta-kv').insertAdjacentHTML('beforeend',
         `<dt>Module</dt><dd>${escHtml(src.module || '—')}</dd>
-         <dt>Version du code</dt><dd>${escHtml(src.empreinte || '—')}</dd>`);
+         <dt>Version du code</dt><dd>${escHtml(src.empreinte || '—')}</dd>${tables.length ? `
+         <dt>Tables lues</dt><dd>${escHtml(tables.join(', '))}</dd>` : ''}`);
       det.querySelector('.in').innerHTML = `<pre>${escHtml(src.source)}</pre>`;
     } catch (_e) {
       det.dataset.ok = '';
@@ -4174,7 +4656,7 @@ const PROVENANCE_SQL = 'Cette requête est la définition du chiffre. Elle tourn
 
 /* La période d'un KPI en SQL qui la suit, dite dans sa provenance — le
    raccourci par défaut NOMMÉ par ses bornes (celles de sa valeur
-   canonique : la carte hors d'une barre de période, l'essai). */
+   canonique : la carte d'une page sans période, l'essai). */
 const PROVENANCE_PERIODE_SQL = 'suit la période choisie. « :debut » est son premier jour, inclus. « :fin » est '
   + 'le premier jour du mois qui la suit, exclu, même s’il est à venir : la requête compte donc aussi les jours '
   + 'du mois en cours, et ceux qui sont à venir, sauf si elle les écarte. Un KPI écrit dans le code, lui, ne compte que les mois complets '
@@ -4188,13 +4670,13 @@ async function provenanceSql(prov, cle, k, calc, perimee) {
   const auteur = auteurSql(k);
   const C = calc && typeof calc === 'object' ? calc : {};
   const poser = (empreinte, corps) => {
-    prov.innerHTML = `<div class="d-lab"><span>D'où vient ce chiffre</span></div>
+    prov.innerHTML = `${titreKpi('Code du calcul')}
       <dl class="meta-kv"><dt>Nom technique</dt><dd>${escHtml(cle)}</dd>
         <dt>Auteur</dt><dd>${escHtml(auteur || '—')}</dd>
         <dt>Portée</dt><dd>${k.portee === 'prive' ? 'privé : seul son auteur le voit'
     : 'partagé : visible de ceux qui ont accès aux mêmes tables'}</dd>${periodeDeclaree(k) === 'serveur' ? `
-        <dt>Période</dt><dd>${escHtml(provenancePeriodeSql())}</dd>` : ''}
-        <dt>Calculé le</dt><dd>${escHtml(dateCompte(C.computed_at, true))}</dd>${empreinte ? `
+        <dt>Période</dt><dd>${escHtml(provenancePeriodeSql())}</dd>` : ''}${C.computed_at ? `
+        <dt>Calculé le</dt><dd>${escHtml(dateCompte(C.computed_at, true))}</dd>` : ''}${empreinte ? `
         <dt>Version du code</dt><dd>${escHtml(empreinte)}</dd>` : ''}</dl>
       <div class="prov prov-sql"><div class="in">${corps}</div></div>
       <p class="chart-note">${escHtml(PROVENANCE_SQL)}</p>`;
@@ -4268,7 +4750,7 @@ function htmlReferenceSql(k) {
   const boutons = (tient && !refus ? `<button type="button" class="btn" data-ref="valider">${
     aValider ? 'Valider ce chiffre' : 'Donner un chiffre plus récent'}</button>` : '')
     + (tient && v ? '<button type="button" class="btn btn-retirer" data-ref="retirer">Retirer la validation</button>' : '');
-  return `<div class="d-lab"><span>Validation</span></div>
+  return `${titreKpi('Validation')}
     ${lignes.length ? `<dl class="meta-kv">${lignes.map(([nom, texte]) => `<dt>${nom}</dt><dd>${escHtml(texte)}</dd>`)
     .join('')}</dl>` : ''}
     ${dit ? `<p class="ref-dit">${escHtml(dit)}</p>` : ''}
@@ -4311,12 +4793,12 @@ function nombreSaisi(texte) {
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
 }
 
-/* `action` : `valider`, ou `validation/retirer`. Fait, la fenêtre se rouvre
-   sur ce qui a changé, et la page derrière se relit : un tableau peut devenir
-   officiel, ou ne plus l'être. Fermée entre-temps, elle le reste. */
+/* `action` : `valider`, ou `validation/retirer`. Fait, le panneau se rouvre
+   sur ce qui a changé, et la page à côté se relit : un tableau peut devenir
+   officiel, ou ne plus l'être. Fermé entre-temps, il le reste. */
 async function ecrireValidation(k, bouton, action, corps) {
-  const seq = _seqKpiOuvert;
-  const ouverte = () => seq === _seqKpiOuvert && $('#kpi-overlay').style.display !== 'none';
+  const P = _panneauKpi;
+  const ouverte = () => !!P && _panneauKpi === P;
   const libelle = bouton.textContent;
   bouton.disabled = true;
   if (action === 'valider') bouton.textContent = 'Calcul…';
@@ -4332,6 +4814,7 @@ async function ecrireValidation(k, bouton, action, corps) {
   k.validation = r.data.validation || null;
   rafraichirPage();
   if (ouverte()) {
+    $('#bloc-reference').innerHTML = '';
     await ouvrirKpi(k.key, { rouverte: true });
     annoncerFenetreKpi(k.validation ? 'Ce KPI est validé.' : 'Sa validation est retirée.');
     rendreLeFocus($('#bloc-reference .d-lab'));
@@ -4341,7 +4824,8 @@ async function ecrireValidation(k, bouton, action, corps) {
 
 function poserReferenceSql(k) {
   const bloc = $('#bloc-reference');
-  if (!bloc) return;
+  // Un chiffre connu en cours de saisie ne se perd pas quand la période change.
+  if (!bloc || (k && !bloc.hidden && _panneauKpi && _panneauKpi.saisie === k.key && bloc.querySelector('form'))) return;
   bloc.innerHTML = k ? htmlReferenceSql(k) : '';
   bloc.hidden = !bloc.innerHTML;
   const valider = bloc.querySelector('[data-ref="valider"]');
@@ -4355,7 +4839,8 @@ function poserReferenceSql(k) {
 }
 
 function saisirReference(k, bloc) {
-  bloc.innerHTML = `<div class="d-lab"><span>Validation</span></div>${htmlFormValider(k)}`;
+  bloc.innerHTML = `${titreKpi('Validation')}${htmlFormValider(k)}`;
+  if (_panneauKpi) _panneauKpi.saisie = k.key;
   const form = bloc.querySelector('form');
   const [debut, fin] = ['debut', 'fin'].map((nom) => form.querySelector(`[name="${nom}"]`));
   // Un seul mois le plus souvent : le dernier suit le premier.
@@ -4373,6 +4858,7 @@ function saisirReference(k, bloc) {
       origine: valeurChamp(form, 'origine').trim() });
   };
   bloc.querySelector('[data-ref="annuler"]').onclick = () => {
+    if (_panneauKpi) _panneauKpi.saisie = '';
     poserReferenceSql(k);
     focaliser(bloc.querySelector('button'));
   };
@@ -4467,18 +4953,21 @@ function rendreNotes(bloc, cle, notes) {
   n.supprimable !== false ? `
         <button class="note-btn" data-del="${escHtml(n.id)}" title="Retirer">✕</button>` : ''}</div>
       <p>${escHtml(n.texte)}</p></div></div>`).join('');
-  bloc.innerHTML = `<div class="d-lab"><span>Ce qu'on en sait</span></div>
-    ${lignes || `<p class="chart-note">Aucune note pour l’instant. Expliquez ici ce chiffre :
-      tous ceux qui le voient liront votre note.</p>`}
+  const compte = $('#kpi-details-dit');
+  if (compte) compte.textContent = notes.length ? `${notes.length} note${notes.length > 1 ? 's' : ''}` : '';
+  const garde = `note:${cle}`;
+  bloc.innerHTML = `${titreKpi('Notes de l’équipe')}
+    ${lignes || '<p class="chart-note">Aucune note pour l’instant.</p>'}
     <div class="ann-new">
-      <textarea id="note-texte" rows="2"
-        placeholder="Ajouter une note sur ce chiffre…"></textarea>
+      <textarea id="note-texte" rows="2" aria-label="Votre note"
+        placeholder="Ajouter une note sur ce chiffre…">${escHtml(_textesKpi.get(garde) || '')}</textarea>
       <div class="ann-new-pied">
         <input id="note-periode" maxlength="64"${periodeNote ? ` value="${escHtml(periodeNote)}"` : ''}
           placeholder="période (ex. août 2026) — facultatif">
         <button class="btn" id="note-ajouter">Noter</button></div></div>
-    <p class="chart-note">Votre note reste attachée à ce KPI, et à la période si vous
-    en indiquez une. Tous ceux qui voient ce chiffre peuvent la lire.</p>`;
+    <p class="chart-note">Tous ceux qui voient ce chiffre lisent votre note.</p>`;
+  const champ = bloc.querySelector('#note-texte');
+  if (champ) champ.oninput = () => _textesKpi.set(garde, champ.value);
   bloc.querySelector('#note-ajouter').onclick = async () => {
     const texte = bloc.querySelector('#note-texte').value.trim();
     if (!texte) return;
@@ -4486,6 +4975,7 @@ function rendreNotes(bloc, cle, notes) {
       body: JSON.stringify({ texte, periode: bloc.querySelector('#note-periode').value.trim() || null }) });
     // Refusée : le texte reste dans le champ, le refus dessous.
     if (refus) { direRefusNote(bloc.querySelector('.ann-new'), refus); return; }
+    _textesKpi.delete(garde);
     rafraichirNotes(bloc, cle);
   };
   bloc.querySelectorAll('[data-del]').forEach((b) => {
@@ -4656,7 +5146,7 @@ function renderOnglets(el, d, key, grand = false) {
     if (suit(o.v) && o.v.data.periode === 'serveur') {
       // Une vue périodique porte ses variantes : celle de la période — une
       // vue ne se demande pas à la route, qui sert la carte entière. Sans
-      // variante pour cette période (« Personnalisé »), la vue le DIT : « rien
+      // variante pour cette période (« Choisir les mois »), la vue le DIT : « rien
       // sur cette période » affirmerait un vide qui n'a pas été calculé.
       const v = periodeCharge('', o.v.data, periodeBornes());
       if (!v) {
@@ -4710,9 +5200,9 @@ function renderOnglets(el, d, key, grand = false) {
 const REDEMANDE_RECALCUL_MS = 20000;
 const REDEMANDES_RECALCUL = 6;
 
+// → '' ; ou la phrase de l'échec, déjà posée sur la carte.
 async function loadKpi(k, force = false) {
   const body = $(`#body-${k.key}`);
-  const metaLine = $(`#meta-${k.key}`);
   const jeton = String(Number(body.dataset.chargement || 0) + 1);
   body.dataset.chargement = jeton;
   // Le rendu d'avant ne se rejoue plus sur un changement de période : la
@@ -4721,7 +5211,6 @@ async function loadKpi(k, force = false) {
   periodeDesabonner(body);
   periodeNouveauJeton(body);
   body.innerHTML = '<div class="loading">calcul…</div>';
-  if (metaLine) metaLine.textContent = SANS_CHIFFRE;
   const vif = force || LIVE_KPIS.includes(k.key);
   // « Recalculer » : les périodes lues de cette carte datent du calcul d'avant.
   if (force) periodeOublier(k.key);
@@ -4744,10 +5233,10 @@ async function loadKpi(k, force = false) {
     // a eu lieu : la carte sort du voyant.
     if (body.isConnected === false) {
       if (vif && PERIMEES.delete(k.key)) { marquerPerimees(); majBandeau(); }
-      return;
+      return '';
     }
     const enEchec = canonEnEchec(k, res);
-    if (res.error && !enEchec) { body.innerHTML = calculRateHtml(res.error); return; }
+    if (res.error && !enEchec) { body.innerHTML = calculRateHtml(res.error); return ''; }
     const d = enEchec ? enEchec.data : res.data;
     // Une carte PÉRIODIQUE porte toutes ses périodes : sa valeur canonique
     // sans objet ou en erreur ne dit rien des autres — elle se juge pour la
@@ -4756,15 +5245,8 @@ async function loadKpi(k, force = false) {
     // Un KPI peut se déclarer sans objet ce mois-ci ({hidden: true}) : sa
     // carte disparaît, et l'en-tête de section avec elle si elle était seule.
     // Un bloc vide qui s'affiche quand même, c'est du bruit de présentation.
-    if (d.hidden && !periodique) { masquerCarte(body); return; }
+    if (d.hidden && !periodique) { masquerCarte(body); return ''; }
     afficherCarte(body);
-    /* La ligne de la carte : le calcul de la valeur canonique, posée AVANT
-       le rendu — une carte périodique sur une période reçue de la route la
-       récrit avec le calcul de cette période (periodePoser), et ce qu'elle
-       dit part avec « Copier ». */
-    const ligne = res.computed_at === undefined ? ''
-      : `${ligneDeCalcul(res)}${etatDuCode(k, res)}`;
-    if (metaLine) { metaLine.dataset.canonique = ligne; metaLine.textContent = ligne; }
     /* Un KPI peut RÉPONDRE qu'il ne sait pas ({error: "…"}) : la donnée lui
        manque et il DIT laquelle. C'est un résultat (loi n° 7), pas une
        panne — la carte affiche la phrase au lieu de laisser le rendu casser
@@ -4774,7 +5256,6 @@ async function loadKpi(k, force = false) {
     else rendreKpi(k, body, d, k.key);
     try {
       const carte = body.closest('.card');
-      remonterDelta(carte || body);
       // Le couloir est calibré sur la valeur canonique : une carte
       // périodique le juge elle-même, quand c'est elle qui s'affiche.
       if (!periodique) majCouloir(k, d, carte);
@@ -4792,22 +5273,23 @@ async function loadKpi(k, force = false) {
     // Un recalcul explicite REMET la carte à jour : elle sort du voyant, et le
     // bandeau se recompte. Sans ça, la couleur d'alerte survivrait au remède.
     if (vif && PERIMEES.delete(k.key)) { marquerPerimees(); majBandeau(); }
+    return '';
   } catch (e) {
-    if (e && e.status === 401) { location.reload(); return; }
-    if (body.isConnected === false) return;
-    // Un KPI en SQL refusé se dit en clair (refusSql), comme dans sa fenêtre ;
+    if (e && e.status === 401) { location.reload(); return ''; }
+    if (body.isConnected === false) return '';
+    // Un KPI en SQL refusé se dit en clair (refusSql), comme dans son panneau ;
     // une lecture qui échoue, par la phrase du serveur ou en clair
     // (echecDeLecture) ; un rendu qui casse replie son message (un défaut à
     // corriger, pas une panne de lecture).
     if (!e || e.lecture !== true) {
       body.innerHTML = `<div class="error">Cette carte n’a pas pu s’afficher. Prévenez la personne qui maintient
         l’installation.${detailTechnique(String((e && e.message) || e))}</div>`;
-      return;
+      return '';
     }
-    // La passerelle n'a pas attendu la fin (504, 524) : le calcul, lui, continue sur le serveur.
-    const lourd = force && typeof e.erreur !== 'string' && (e.status === 504 || e.status === 524);
-    body.innerHTML = `<div class="error">${escHtml(lourd ? CALCUL_LONG : echecDeLecture(k, e))}${offreDAcces(e, k.key)}</div>`;
+    const echec = force ? echecDuRecalcul(k, e) : echecDeLecture(k, e);
+    body.innerHTML = `<div class="error">${escHtml(echec)}${offreDAcces(e, k.key)}</div>`;
     brancherAcces(body);
+    return echec;
   }
 }
 
@@ -4870,9 +5352,8 @@ function majBandeauSante() {
 
 /* ─── Bandeau « licence à renouveler » ───────────────────────────────────
    Le mois de grâce (`expiring`) : la période de la clé a pris fin, le cockpit
-   sert encore jusqu'à son dernier jour, puis s'arrête. Le BANDEAU le dit,
-   pas la pilule seule : la pilule ne se montre que dans le rail — la barre
-   du haut et le téléphone la retirent. Un superadmin le lit pendant toute
+   sert encore jusqu'à son dernier jour, puis s'arrête. Le BANDEAU le dit, sur
+   toutes les pages, et lui seul. Un superadmin le lit pendant toute
    la grâce (c'est lui qui pose la clé : le bandeau mène à Administration ›
    Licence) ; tout compte, dans les sept derniers jours. Le jour et le
    compte des jours sont ceux du serveur ; rien ne se calcule ici. Hors de
@@ -4964,19 +5445,17 @@ function majBandeauAbonnement(el, L, superadmin) {
 
 function marquerPerimees() {
   document.querySelectorAll('#board .card').forEach((c) => {
-    const cle = (c.querySelector('[data-refresh]') || {}).dataset?.refresh;
+    const cle = c.getAttribute('data-cle');
     const perime = !!cle && PERIMEES.has(cle);
     c.classList.toggle('perime', perime);
-    const bouton = c.querySelector('[data-refresh]');
-    if (bouton) bouton.classList.toggle('urgent', perime);
     let badge = c.querySelector('.perime-badge');
     if (perime && !badge) {
       badge = document.createElement('span');
       badge.className = 'perime-badge';
       badge.textContent = 'code modifié depuis le calcul';
       badge.title = 'Le code de cette carte a changé depuis le dernier calcul : le chiffre affiché est '
-        + 'l’ancien. Dans le menu ⋯ de la carte, cliquez sur « Recalculer ».';
-      c.querySelector('.meta-line')?.prepend(badge);
+        + 'l’ancien. Cliquez sur son titre, puis sur « Recalculer ».';
+      c.querySelector('.ck-actions')?.prepend(badge);
     } else if (!perime && badge) {
       badge.remove();
     }
@@ -5101,10 +5580,12 @@ function showTab(tabKey, subtabWanted) {
     tabKey = decoupe.cle;
     subtabWanted = decoupe.sous;
   }
+  if (tabKey !== currentTab || (subtabWanted || null) !== currentSubtab) fermerFenetreKpi(false);
   currentTab = tabKey;
   if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
-  /* Une boîte de dialogue appartient à la page qu'on quitte : restée
-     ouverte, « Proposer une modification » recouvrait la page suivante. */
+  /* Une boîte de dialogue, le panneau d'un chiffre appartiennent à la page
+     qu'on quitte : restée ouverte, « Proposer une modification » recouvrait
+     la page suivante. La même page reposée garde le panneau. */
   const ovOuvert = document.querySelector('#info-overlay');
   if (ovOuvert && ovOuvert.style) ovOuvert.style.display = 'none';
   marquerLiensNav(tabKey);
@@ -5165,7 +5646,7 @@ function showTab(tabKey, subtabWanted) {
     board.appendChild(nav);
     kpis = allKpis.filter((k) => k.subtab === active);
   }
-  /* La période : une barre en tête de l'onglet (de son sous-onglet) dès
+  /* La période : un bouton en tête de l'onglet (de son sous-onglet) dès
      qu'une de ses cartes la suit (`kpis[].periode`). */
   if (periodeUtile(kpis)) periodePoserBarre(board);
   /* Point de couture : l'application peut filtrer les cartes de l'onglet —
@@ -5203,81 +5684,38 @@ function showTab(tabKey, subtabWanted) {
    une carte se construit, se branche et se charge de la même façon où
    qu'elle s'affiche. Déclarés `function` : les tests les remplacent. */
 
-/* L'ANATOMIE DE LA CARTE — reconstruite, pas rapiécée.
-   Ligne du haut : le LIBELLÉ (pas un titre : 12,5 px, gris) et, poussé à
-   droite, tout ce qui n'est pas la donnée — le delta puis un menu. Le
-   delta y est déplacé après rendu (il sort du corps, où le renderer le
-   pose). Sous la ligne : le chiffre, puis la phrase de lecture.
-   La méthode, la date de calcul, le recalcul et l'explication vivent
-   DANS le menu : ce sont des gestes sur la carte, pas de la donnée.
-   Pas d'explication rédigée → pas de ⓘ : un bouton qui n'ouvre rien
-   apprend au lecteur à ne plus cliquer sur ceux qui, eux, ont du contenu.
+/* L'ANATOMIE DE LA CARTE
+   Ligne du haut : le LIBELLÉ (pas un titre : 12,5 px, gris), qui est un
+   bouton, et, poussé à droite, ce qui n'est pas la donnée — le delta, une
+   marque. Le delta y est déplacé après rendu (il sort du corps, où le
+   renderer le pose). Sous la ligne : le chiffre, puis la phrase de lecture.
+   Tout le reste — comment on le calcule, ses règles, d'où il vient,
+   copier, recalculer, l'épingler, dire qu'il paraît faux — est dans le
+   panneau que le libellé ouvre (« LE PANNEAU D'UN CHIFFRE ») ; d'un chiffre
+   seul, un clic n'importe où sur la carte l'ouvre.
 
    Un KPI en SQL (dans Mon espace ou un tableau : il n'a pas d'onglet) porte
-   sa marque SUR la carte, sur sa ligne sous le libellé, pas dans un menu —
-   une capture d'écran ne la perd pas, une carte étroite la replie sans la
-   couper — et son titre et sa description, venus de la base, s'échappent. Le
-   menu gagne « Ajouter à / Retirer de Mon espace » quand Mon espace est
-   servi, « Ce chiffre me paraît faux », qui ouvre une demande à son propos, et
-   « Retirer de ce tableau » sur un tableau que le lecteur peut
-   modifier (`opts.tableau.modifiable`) — pas tant que la mesure de ses
-   droits est indisponible (`mesureIndisponible`) : la page ne voit pas
-   tout, elle n'écrit pas sur ce qu'elle ne voit pas. Sur un plateau qui se
-   range (`opts.ordre`, voir « ranger les cartes »), la carte porte sa
-   poignée en tête, et le menu « Monter », « Descendre », « En premier »,
-   « En dernier ». Celui d'un KPI en SQL ouvre sa fenêtre (« Comprendre ce
-   chiffre ») ; pour le responsable de la BI, tant que le KPI n'est pas
-   validé, « Valider ce chiffre » l'ouvre sur le formulaire. */
+   sa marque SUR la carte, sur sa ligne sous le libellé — une capture
+   d'écran ne la perd pas, une carte étroite la replie sans la couper — et
+   son titre, venu de la base, s'échappe. Sur un plateau qui se range
+   (`opts.ordre`, voir « ranger les cartes »), la carte porte sa poignée en
+   tête. */
 function gabaritCarte(k, opts) {
   const O = opts && typeof opts === 'object' ? opts : {};
   const sql = estKpiSql(k);
   const titre = sql ? escHtml(titreSql(k)) : k.title;
-  const description = sql ? escHtml(texteKpi(k.description)) : k.description;
-  const fiche = [
-    sql ? '<button class="ck-item" type="button" data-fiche="lire">Comprendre ce chiffre</button>' : '',
-    sql && META && META.tient_la_bi === true && (validationSql(k) || {}).etat !== 'valide'
-      ? '<button class="ck-item" type="button" data-fiche="valider">Valider ce chiffre</button>' : '',
-  ].filter(Boolean).map((b) => `\n            ${b}`).join('');
-  const gestes = [
-    espaceServi() ? `<button class="ck-item" type="button" data-epingler="${escHtml(k.key)}">${
-      libelleEspace(k.key)}</button>` : '',
-    O.tableau && O.tableau.modifiable && !O.tableau.mesureIndisponible
-      ? `<button class="ck-item" type="button" data-retirer-tableau="${escHtml(k.key)}">Retirer de ce tableau</button>`
-      : '',
-  ].filter(Boolean).map((b) => `\n            ${b}`).join('');
-  // Ranger (Mon espace, un tableau modifiable : `O.ordre`) — la poignée, et la même chose par le menu.
+  // Ranger (Mon espace, un tableau modifiable : `O.ordre`) — la poignée ; la même chose est dans le panneau.
   const poignee = O.ordre === true ? `
         <button class="ck-poignee" type="button" data-deplacer="${escHtml(k.key)}" aria-pressed="false"
           aria-label="Déplacer « ${escHtml(titreOrdre(k.key))} »" aria-describedby="ordre-aide"
           title="Glisser pour déplacer la carte">${ICONE_POIGNEE}</button>` : '';
-  const ranger = O.ordre === true ? `
-            <div class="ck-menu-sep" role="separator"></div>
-            <button class="ck-item" type="button" data-ordre="monter">Monter</button>
-            <button class="ck-item" type="button" data-ordre="descendre">Descendre</button>
-            <button class="ck-item" type="button" data-ordre="premier">En premier</button>
-            <button class="ck-item" type="button" data-ordre="dernier">En dernier</button>
-            <div class="ck-menu-sep" role="separator"></div>` : '';
   return `<div class="ck-tete">${poignee}
-        <span class="ck-label">${titre}</span>
+        <button class="ck-label ck-ouvrir" type="button" data-ouvrir="${escHtml(k.key)}">${titre}</button>
         <span class="ck-actions">
           ${badgeExemple()}
-          <span class="ck-delta-hote"></span>
-          <button class="ck-menu-btn" type="button"
-            aria-expanded="false" aria-label="Actions de la carte">⋯</button>
-          <div class="ck-menu">
-            <div class="ck-menu-meta" id="meta-${k.key}">${SANS_CHIFFRE}</div>
-            ${k.explique ? `<button class="ck-item" type="button"
-              data-info="${k.key}">Comprendre ce chiffre</button>` : ''}${fiche}
-            ${description ? `<button class="ck-item" type="button"
-              data-methode="${k.key}">Lire la méthode</button>` : ''}
-            <button class="ck-item" type="button" data-copier="${k.key}">Copier le chiffre</button>${gestes}${ranger}
-            <button class="ck-item" type="button" data-refresh="${k.key}">Recalculer</button>${demandesServies() ? `
-            <button class="ck-item" type="button" data-signaler="${escHtml(k.key)}">Ce chiffre me paraît faux</button>` : ''}
-          </div>
         </span>
       </div>${sql ? `
       <div class="ck-marque">${marquesSql(k)}</div>` : ''}
-      ${description ? `<div class="desc" id="desc-${k.key}" hidden>${description}</div>` : ''}
       <div id="body-${k.key}"></div>`;
 }
 
@@ -5311,53 +5749,31 @@ function poserCartes(board, kpis, opts) {
   }
 }
 
-/* Branche les gestes des cartes posées : recalculer, comprendre, la
-   méthode, copier, le menu ⋯ — et, quand ils y sont, Mon espace et le
-   retrait d'un tableau (`opts.tableau`). Épingler ne ferme pas le menu :
-   la réponse s'y lit (« Ajoutée à Mon espace », ou le refus du serveur). */
+/* Branche les cartes posées : le libellé ouvre le panneau du chiffre, et
+   d'un chiffre seul (une jauge en est un) la carte entière — sauf sur ce qui
+   a déjà un effet, ou quand on y choisit du texte. `opts.tableau` : le tableau d'où elles
+   viennent (« Retirer de ce tableau »). */
+const PAS_LA_CARTE = 'a, button, input, select, textarea, label, summary, [data-gokpi]';
 function brancherCartes(board, opts) {
   const O = opts && typeof opts === 'object' ? opts : {};
-  board.querySelectorAll('[data-refresh]').forEach((b) => {
-    b.onclick = () => loadKpi(kpiParCle(b.dataset.refresh), true);
-  });
-  board.querySelectorAll('[data-signaler]').forEach((b) => {
-    b.onclick = () => { fermerPopovers(); ouvrirNouvelleDemande(contexteDeCarte(b.getAttribute('data-signaler'))); };
-  });
-  board.querySelectorAll('[data-info]').forEach((b) => {
-    b.onclick = () => { fermerPopovers(); openInfo(b.dataset.info); };
-  });
-  board.querySelectorAll('[data-fiche]').forEach((b) => {
-    b.onclick = () => {
-      fermerPopovers();
-      return ouvrirKpi(b.closest('.card').getAttribute('data-cle'), { valider: b.getAttribute('data-fiche') === 'valider' });
+  const ouvrir = (b) => ouvrirKpi(b.getAttribute('data-ouvrir'), { tableau: O.tableau });
+  board.querySelectorAll('[data-ouvrir]').forEach((b) => { b.onclick = () => ouvrir(b); });
+  board.querySelectorAll('.card.scalar, .card.jauge').forEach((carte) => {
+    const titre = carte.querySelector('[data-ouvrir]');
+    if (!titre) return;
+    carte.onclick = (e) => {
+      const sur = e && e.target;
+      if (texteChoisi() || (sur && typeof sur.closest === 'function' && sur.closest(PAS_LA_CARTE))) return null;
+      // Le focus part du libellé : fermé, le panneau l'y rend.
+      if (typeof titre.focus === 'function') titre.focus({ preventScroll: true });
+      return ouvrir(titre);
     };
   });
-  board.querySelectorAll('[data-methode]').forEach((b) => {
-    b.onclick = () => {
-      const d = document.getElementById('desc-' + b.dataset.methode);
-      if (!d) return;
-      d.hidden = !d.hidden;
-      b.textContent = d.hidden ? 'Lire la méthode' : 'Replier la méthode';
-      fermerPopovers();
-    };
-  });
-  board.querySelectorAll('[data-copier]').forEach((b) => {
-    b.onclick = () => { fermerPopovers(); copierChiffre(b.dataset.copier, b); };
-  });
-  board.querySelectorAll('[data-epingler]').forEach((b) => {
-    b.onclick = () => basculerEspace(b.getAttribute('data-epingler'), b);
-  });
-  board.querySelectorAll('[data-retirer-tableau]').forEach((b) => {
-    b.onclick = () => retirerDuTableau(O.tableau, b.getAttribute('data-retirer-tableau'), b);
-  });
-  board.querySelectorAll('.ck-menu-btn').forEach((b) => {
-    const hote = b.closest('.ck-actions');
-    hote.classList.add('a-pop');
-    b.onclick = (e) => {
-      e.stopPropagation();
-      basculerPopover(hote, b, hote.querySelector('.ck-menu'), { cote: 'bas', aligne: 'fin' });
-    };
-  });
+  // Le panneau resté ouvert suit la page reposée : sa carte, son tableau.
+  if (!_panneauKpi) return;
+  marquerCarteOuverte(_panneauKpi.cle);
+  _panneauKpi.tableau = O.tableau || null;
+  poserRetraitTableau(_panneauKpi);
 }
 
 /* Charge les cartes, séquencées par 3 pour ménager la base, tant que la
@@ -5410,20 +5826,17 @@ function kpisDesCartes(cartes) {
 }
 
 /* Le plateau d'un tableau ou de Mon espace, sous un en-tête déjà posé : la
-   barre de période, les cartes, leurs gestes, le marquage « à recalculer »,
+   bouton de période, les cartes, leurs gestes, le marquage « à recalculer »,
    le surtitre de section et « À regarder » (sous garde : un confort), puis
    le chargement. `opts` : `{tableau}` sur un tableau, `{ordre}` ce que la
    page a lu de Mon espace ou du tableau, pour le ranger. → les KPI posés. */
 function poserPlateau(board, cle, cartes, opts) {
   const kpis = kpisDesCartes(cartes);
-  /* La période : une barre seulement si une carte de la page la SUIT (un
+  /* La période : un bouton seulement si une carte de la page la SUIT (un
      module périodique ou mensuel, un KPI en SQL qui la suit), comme sur un
-     onglet.
-     Posée sans qu'aucune la suive, elle ne changeait rien ici, et chaque
-     carte devait dire « ne suit pas la période choisie » pour qu'on ne s'y
-     trompe pas : à sa place, une phrase le dit (periodeNoterAucune).
-     Une carte que le registre ne déclarait pas et dont la charge la suit
-     la pose encore à son arrivée (periodeAssurerBarre). */
+     onglet ; sinon, une phrase le dit (periodeNoterAucune). Une carte que
+     le registre ne déclarait pas et dont la charge la suit le pose encore à
+     son arrivée (periodeAssurerBarre). */
   if (periodeUtile(kpis)) periodePoserBarre(board);
   else if (kpis.length) periodeNoterAucune(board, cle);
   // Ranger les cartes : `opts.ordre`, ce que la page a lu de Mon espace ou du tableau (ordreOffert).
@@ -5489,7 +5902,7 @@ function chargerCartes(fichiers) {
 
 async function init() {
   /* Un lien d'activation (`/#activer=<code>`) : le code quitte l'adresse
-     AVANT tout le reste — la barre, la moindre requête — et ne vit plus
+     AVANT tout le reste — le menu, la moindre requête — et ne vit plus
      qu'en mémoire (_codeActivation). Un lien collé plus tard dans cet
      onglet recharge la page, pour repasser ici. */
   const activation = codeActivation();
@@ -5514,7 +5927,7 @@ async function init() {
     window.addEventListener('resize', replacerPopover);
     window.addEventListener('scroll', replacerPopover, true);
   }
-  // La barre AVANT la première requête : sans elle, la page resterait nue
+  // Le menu AVANT la première requête : sans lui, la page resterait nue
   // pendant l'attente de /api/meta (et, avant, montrait l'en-tête d'instance).
   try { poserBarreProvisoire(); } catch (e) { console.warn('barre :', e); }
   /* L'écran pour choisir son mot de passe, AVANT /api/meta — qui
@@ -5548,7 +5961,7 @@ async function init() {
     // Un refus de licence a déjà posé son écran (jget) : rien d'autre à dire.
     if (e.licence) return;
     /* Le message d'échec est celui de `bootErrorHtml` (une application peut
-       poser le sien). La barre, elle, cesse de dire « chargement… » — un état d'attente qui
+       poser le sien). Le menu, lui, cesse de dire « chargement… » — un état d'attente qui
        ne bouge plus est un mensonge. */
     const attente = document.querySelector('.pilule-attente span');
     if (attente) attente.textContent = 'démarrage impossible';
@@ -5583,7 +5996,7 @@ async function init() {
     + (META.load_errors.length ? ` · ⚠ ${erreursDuRegistre(META.load_errors.length)}` : '');
   line.title = 'Dernière synchronisation réussie, par source :\n'
     + Object.entries(META.syncs || {}).map(([s, d]) => `  ${s} : ${fmtDt(d)}`).join('\n')
-    + '\nLa date de calcul d’un chiffre est dans son menu ⋯.'
+    + '\nPour savoir de quand date un chiffre, cliquez sur son titre.'
     + (R.badge ? `\n\nVous voyez ce que votre profil a le droit de voir (utilisateur de la base : ${R.badge}).`
         + (R.incoherences?.length ? '\n⚠ ' + R.incoherences.join('\n⚠ ') : '') : '');
   if (META.load_errors.length) console.warn('Erreurs au chargement du registre :', META.load_errors);
@@ -5625,7 +6038,7 @@ async function init() {
     nav.insertAdjacentElement('afterend', b);
   }
   majBandeauSante();
-  try { majBandeauLicence(); } catch (_e) { /* le bandeau n'est pas vital : la pilule le dit aussi */ }
+  try { majBandeauLicence(); } catch (_e) { /* le bandeau n'est pas vital : l'arrêt a son écran */ }
   try { majCarteInvitations(); } catch (_e) { /* la carte n'est qu'une proposition : le relevé la reprend */ }
   setInterval(async () => {
     // L'écran de licence posé, son propre tour relit /api/meta (suivreLicenceArretee).
@@ -5640,13 +6053,13 @@ async function init() {
       META.sante = m.sante;
       majBandeauSante();
       META.licence = m.licence;
-      try { majPiluleLicence(); majBandeauLicence(); } catch (_e) { /* la pilule n'est pas vitale */ }
+      try { majBandeauLicence(); } catch (_e) { /* le bandeau n'est pas vital */ }
       // Les KPI en SQL aussi : écrit par le MCP, retiré, ou plus prouvé sous
       // ce profil, un KPI entre dans ⌘K (ou en sort) sans rechargement.
       META.kpis_sql = m.kpis_sql;
       _indexRech = null;
       // Les tableaux et Mon espace aussi : un tableau partagé ailleurs entre
-      // dans la barre, un supprimé en sort ; une carte épinglée par l'agent
+      // dans le menu, un supprimé en sort ; une carte épinglée par l'agent
       // change le libellé de son menu.
       META.tableaux = m.tableaux;
       META.espace = m.espace;
@@ -5740,16 +6153,16 @@ async function init() {
 
 
 /* ── LES MENUS — ouverts au clic, placés contre les bords ────────────────
-   Un menu (⋯ d'une carte, le compte, une porte, les tableaux) et une
-   bulle se PLACENT : position fixe calculée depuis leur déclencheur, du
-   côté où ils tiennent — sous, sinon au-dessus ; à droite, sinon à gauche —
-   puis bornés à la fenêtre. Placés en CSS seulement, ils seraient coupés au
-   bord de l'écran, et par le rail qui défile. Sans mesure possible
-   (un navigateur sans getBoundingClientRect, les tests), la position de la
-   feuille de style reste le repli.
+   Un menu (le compte, la période) et une bulle se PLACENT : position fixe
+   calculée depuis leur déclencheur, du côté où ils tiennent — sous, sinon
+   au-dessus ; à droite, sinon à gauche — puis bornés à la fenêtre. Placés
+   en CSS seulement, ils seraient coupés au bord de l'écran, et par le menu
+   qui défile. Sans mesure possible (un navigateur sans
+   getBoundingClientRect, les tests), la position de la feuille de style
+   reste le repli.
 
-   La même requête que la feuille (style.css, « LA BARRE ») dit si la
-   barre est un rail : le menu du compte s'ouvre alors à sa droite. */
+   La même requête que la feuille (style.css, « LE MENU ») dit si le menu
+   est posé à gauche de la page ; ailleurs, un bouton l'ouvre. */
 const REQUETE_RAIL = '(min-width: 1024px) and (min-height: 600px)';
 const MARGE_POPOVER = 8;
 let _popOuvert = null;
@@ -5759,20 +6172,6 @@ function enRail() {
   try {
     return !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia(REQUETE_RAIL).matches);
   } catch (_e) { return false; }
-}
-
-/* L'écart d'un menu ouvert à droite d'un bouton du rail (le compte, les
-   tableaux) : au moins `ecart`, et assez pour commencer APRÈS le bord du
-   rail (plus la marge des menus). Un bouton n'est pas au bord : le
-   rembourrage du rail l'en sépare, une barre de défilement classique le
-   décale encore, et son menu, à `ecart` de lui, recouvrait le rail. Sans
-   rail mesurable, `ecart` tel quel. */
-function ecartHorsDuRail(bouton, ecart) {
-  const rail = bouton && typeof bouton.closest === 'function' ? bouton.closest('#tabs') : null;
-  if (!rail || typeof rail.getBoundingClientRect !== 'function') return ecart;
-  const bord = rail.getBoundingClientRect().right;
-  const droite = bouton.getBoundingClientRect().right;
-  return bord > 0 ? Math.max(ecart, Math.round(bord + MARGE_POPOVER - droite)) : ecart;
 }
 
 /* Le calcul, PUR : où poser un panneau de `taille` {largeur, hauteur} près
@@ -5826,14 +6225,16 @@ function libererPopover(panneau) {
 }
 
 /* Pose `panneau` (déjà affiché) près de `declencheur`. `prefs` : un objet,
-   ou une fonction qui le rend (le côté dépend du rail, qui dépend de la
-   fenêtre). Un menu que la feuille déplie dans le flux (une porte, dans le
-   rail) ne se place pas. → le placement, ou null. */
+   ou une fonction qui le rend (le côté dépend de la fenêtre) ; null : la
+   feuille le place seule (la période, au bas d'un téléphone). Un panneau
+   dans le flux ne se place pas. → le placement, ou null. */
 function placerPopover(declencheur, panneau, prefs) {
   if (!declencheur || !panneau || typeof declencheur.getBoundingClientRect !== 'function'
       || typeof panneau.getBoundingClientRect !== 'function' || typeof window === 'undefined'
       || typeof window.innerWidth !== 'number' || typeof getComputedStyle !== 'function') return null;
   libererPopover(panneau);
+  const P = typeof prefs === 'function' ? prefs() : prefs;
+  if (P === null) return null;
   try {
     if (getComputedStyle(panneau).position === 'static') return null;
   } catch (_e) { return null; }
@@ -5841,7 +6242,6 @@ function placerPopover(declencheur, panneau, prefs) {
   panneau.style.top = '0px';
   panneau.style.left = '0px';
   const r = panneau.getBoundingClientRect();
-  const P = typeof prefs === 'function' ? prefs() : prefs;
   const pl = calculerPlacement(declencheur.getBoundingClientRect(),
     { largeur: r.width, hauteur: Math.max(r.height, panneau.scrollHeight || 0) },
     { largeur: window.innerWidth, hauteur: window.innerHeight, marge: MARGE_POPOVER }, P);
@@ -5878,7 +6278,8 @@ document.addEventListener('click', (e) => {
 });
 /* Échap ferme le menu ouvert et, si le focus était dedans, le rend à son
    déclencheur : laissé sur un bouton du menu, désormais caché, le focus
-   repartait d'un élément invisible au Tab suivant. */
+   repartait d'un élément invisible au Tab suivant. Rien d'ouvert : le menu
+   d'une petite fenêtre se referme. */
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   const O = _popOuvert;
@@ -5887,6 +6288,7 @@ document.addEventListener('keydown', (e) => {
     && O.panneau.contains(actif));
   fermerPopovers();
   if (dedans && O.bouton && typeof O.bouton.focus === 'function') O.bouton.focus();
+  if (!O) fermerMenu();
 });
 
 /* La page défile, la fenêtre change de taille : le menu ouvert suit son
@@ -5913,17 +6315,13 @@ function replacerPopover(ev) {
   else suivre();
 }
 
-/* La bulle d'une pilule ou d'une icône de la barre : la feuille l'affiche
-   au survol et au focus, le script la place — à droite du rail, sous la
-   barre du haut. */
+/* La bulle de la fraîcheur : la feuille l'affiche au survol et au focus, le
+   script la place au-dessus de sa ligne. */
 function brancherBulle(hote) {
   if (!hote || typeof hote.addEventListener !== 'function') return;
   const placer = () => {
     const bulle = typeof hote.querySelector === 'function' ? hote.querySelector('.bulle') : null;
-    if (bulle) {
-      placerPopover(hote, bulle, () => (enRail()
-        ? { cote: 'droite', aligne: 'fin', ecart: 10 } : { cote: 'bas', aligne: 'fin', ecart: 8 }));
-    }
+    if (bulle) placerPopover(hote, bulle, { cote: 'haut', aligne: 'debut', ecart: 8 });
   };
   hote.addEventListener('mouseenter', placer);
   hote.addEventListener('focusin', placer);
@@ -6024,13 +6422,41 @@ function svgIcone(nom) {
     + ` stroke-linejoin="round" aria-hidden="true" focusable="false">${dessin}</svg>`;
 }
 
+// Les pictogrammes du châssis lui-même (le menu, la période) : au même trait, hors du jeu proposé à l'instance.
+const ICONES_CHASSIS = {
+  chercher: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  fermer: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  points: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  coche: '<path d="M20 6 9 17l-5-5"/>',
+  gauche: '<path d="m15 18-6-6 6-6"/>',
+  droite: '<path d="m9 18 6-6-6-6"/>',
+  bas: '<path d="m6 9 6 6 6-6"/>',
+};
+
+function svgChassis(nom) {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'
+    + ` stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONES_CHASSIS[nom] || ''}</svg>`;
+}
+
+// Un bouton d'une seule icône : `nom` se lit à l'écran, `libelle` à l'oreille.
+function boutonIcone(classe, nom, libelle, geste) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = classe;
+  b.innerHTML = svgChassis(nom);
+  b.setAttribute('aria-label', libelle);
+  b.onclick = geste;
+  return b;
+}
+
 // L'icône déclarée pour une clé d'onglet ou de porte (`/api/meta` → `icones`), ou null.
 function iconeDe(cle) {
   const I = META && META.icones && typeof META.icones === 'object' ? META.icones : {};
   return typeof I[cle] === 'string' && NOM_ICONE.test(I[cle]) ? I[cle] : null;
 }
 
-/* Pose l'icône dans une entrée de la barre : un <span> APRÈS le libellé
+/* Pose l'icône dans une entrée du menu : un <span> APRÈS le libellé
    (le texte de l'entrée reste son libellé, l'en-tête de page et les
    lecteurs d'écran le lisent tel quel), que la feuille remet en tête. */
 function avecIcone(el, nom) {
@@ -6045,8 +6471,8 @@ function avecIcone(el, nom) {
 
 /* ── L'EN-TÊTE DE PAGE — le nom de l'onglet et sa question ───────────────
    Au-dessus du plateau, hors de #board (le plateau ne porte que des
-   cartes). Calculé depuis META, pas lu dans la barre : le titre est celui
-   que la barre AFFICHE — la porte quand elle mène seule à l'onglet,
+   cartes). Calculé depuis META, pas lu dans le menu : le titre est celui
+   que le menu AFFICHE — la porte quand elle mène seule à l'onglet,
    l'onglet sinon, sa porte en fil d'Ariane —, la question celle de
    l'onglet s'il en déclare une, sinon celle de sa porte. Une page du
    châssis et un tableau portent leur propre titre : l'en-tête s'efface. */
@@ -6096,6 +6522,9 @@ function majEnTetePage(cle) {
   if (!tete) return;
   const E = enTeteDePage(cle);
   tete.hidden = !E;
+  // Ce qui commandait la page d'avant (sa période) part avec elle.
+  const outils = tete.querySelector('.page-outils');
+  for (const x of Array.from(outils ? outils.children : [])) x.remove();
   if (!E) return;
   for (const [classe, valeur] of [['page-fil', E.fil], ['page-titre', E.titre], ['page-question', E.question]]) {
     const el = tete.querySelector(`.${classe}`);
@@ -6103,9 +6532,9 @@ function majEnTetePage(cle) {
   }
 }
 
-/* ── LA MARQUE — le sous-titre de la barre, le logo de la connexion ──────
+/* ── LA MARQUE — le sous-titre du menu, le logo de la connexion ──────────
    La coquille (index.html) porte la marque : son logo (une image, ou le
-   monogramme), son nom. Le rail lui ajoute un sous-titre (« Cockpit de
+   monogramme), son nom. Le menu lui ajoute un sous-titre (« Cockpit de
    pilotage »), sauf si la coquille en porte déjà un — même vide : c'est
    son choix. Les écrans plein cadre (connexion, activation, premier
    compte) la portent aussi : le logo et le nom passent en propriétés de
@@ -6238,10 +6667,7 @@ function apparenceSupportee() {
 
 /* Le segment Auto · Clair · Sombre, pour le menu du compte : un libellé
    sur sa ligne, puis le segment sur toute la largeur — chaque bouton une
-   part égale (pictogramme et mot), qui rétrécit plutôt que de déborder
-   (style.css, « LE MENU DU COMPTE »). */
-const ICONES_APPARENCE = { auto: 'ecran', light: 'soleil', dark: 'lune' };
-
+   part égale, le mot seul : un dessin de plus le couperait. */
 function blocApparence() {
   const bloc = document.createElement('div');
   bloc.className = 'apparence';
@@ -6256,7 +6682,7 @@ function blocApparence() {
   for (const [k, libelle, titre] of APPARENCES) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.innerHTML = `${svgMenu(ICONES_APPARENCE[k])}<span>${libelle}</span>`;
+    b.textContent = libelle;
     b.title = titre;
     b.setAttribute('data-apparence', k);
     b.setAttribute('aria-pressed', String(k === choix));
@@ -6309,8 +6735,7 @@ function retenirRendu(el, args) {
 /* Redessine, depuis leur charge, les rendus encore à l'écran qui portent
    un graphique (le reste suit la feuille de style tout seul). Un rendu qui
    en contient un autre — les vues d'une carte — cède au plus intérieur :
-   rejouer l'enveloppe rouvrirait sa première vue. Le delta d'une carte
-   remonte à sa place, une fois. */
+   rejouer l'enveloppe rouvrirait sa première vue. */
 function redessinerGraphes() {
   const vivants = [];
   for (const [el, args] of RENDUS_POSES) {
@@ -6321,29 +6746,20 @@ function redessinerGraphes() {
     if (vivants.some(([autre]) => autre !== el && typeof el.contains === 'function' && el.contains(autre))) continue;
     try {
       // Les arguments de renderPar, ou le rendu lui-même (un graphique en
-      // SQL, l'historique de la carte dépliée).
+      // SQL, les valeurs passées du panneau).
       if (typeof args === 'function') args();
       else renderPar.apply(null, args);
-      const carte = typeof el.closest === 'function' ? el.closest('.card') : null;
-      if (carte) {
-        const hote = carte.querySelector('.ck-delta-hote');
-        if (hote && carte.querySelector('[id^="body-"] .delta')) hote.innerHTML = '';
-        remonterDelta(carte);
-      }
     } catch (e) { console.warn('redessin :', e); }
   }
 }
 
 /* Les polices arrivent après le premier dessin : les graphiques déjà
-   posés se repeignent une fois, dans la police de la page — et les
-   pastilles des rangées de la barre du haut, qui ont changé de largeur,
-   se remettent en vue. */
+   posés se repeignent une fois, dans la police de la page. */
 function quandLesPolicesSontLa() {
   try {
     const F = typeof document !== 'undefined' ? document.fonts : null;
     if (!F || !F.ready || typeof F.ready.then !== 'function') return;
     F.ready.then(() => {
-      try { amenerEnVue(); } catch (_e) { /* un confort */ }
       appliquerDefautsGraphes();
       for (const c of Object.values(charts)) {
         if (c && c.canvas && c.canvas.isConnected !== false && typeof c.update === 'function') {
@@ -6368,26 +6784,26 @@ function lienOnglet(t) {
   return a;
 }
 
-/* Les pages du châssis encadrent les entrées de l'instance : Mon espace en
-   tête quand il porte une carte (espaceEnBarre), puis les portes et les
-   onglets, puis « Règles et cap » et « Demandes ». Une clé réservée prise par un onglet
-   d'instance cède sa place (voir VUES_RESERVEES) — et le dit. */
-function entreesReservees(tete) {
+/* Les pages du châssis, dans leur groupe : Mon espace quand il porte une
+   carte (espaceEnBarre), « Règles et cap », « Demandes ». Une clé réservée
+   prise par un onglet d'instance cède sa place (voir VUES_RESERVEES) — et
+   le dit. */
+function entreesReservees() {
   const out = [];
   for (const v of VUES_RESERVEES) {
     // Une clé sans page n'a ni entrée ni page à céder : rien à dire.
-    if (!!v.tete !== tete || v.retiree) continue;
+    if (v.retiree) continue;
     if (META && META.vues && META.vues[v.cle] === true && ongletDInstance(v.cle)) {
       console.warn(`page « ${v.label} » : l’onglet d’instance « ${v.cle} » garde la clé #${v.cle}`);
     }
-    // « Mon compte » et l'administration : le menu du compte les ouvre, pas la barre.
+    // « Mon compte » et l'administration : le menu du compte les ouvre.
     if (v.horsNav) continue;
     if (v.cle === 'espace' ? espaceEnBarre() : vueActive(v.cle)) out.push(entreeReservee(v));
   }
   return out;
 }
 
-/* L'entrée d'une page du châssis dans la barre : son lien et son
+/* L'entrée d'une page du châssis dans le menu : son lien et son
    pictogramme, marqués comme posés par le châssis — un onglet d'instance de
    même clé n'est jamais elle. */
 function entreeReservee(v) {
@@ -6396,7 +6812,7 @@ function entreeReservee(v) {
   return v.cle === 'demandes' ? poserNombreDemandes(e) : e;
 }
 
-/* Mon espace se montre dans la barre quand il est servi ET porte une carte :
+/* Mon espace se montre dans le menu quand il est servi ET porte une carte :
    vide, il n'est qu'une promesse — le geste d'épingler, sur chaque carte, y
    mène. */
 function espaceEnBarre() {
@@ -6404,69 +6820,92 @@ function espaceEnBarre() {
 }
 
 /* Après un geste sur Mon espace, ou le tour de /api/meta : son entrée se
-   pose en tête de la liste quand il gagne sa première carte, et s'en va
+   pose en tête de « Votre BI » quand il gagne sa première carte, et s'en va
    quand il perd la dernière. construireNavigation ne tourne qu'une fois. */
 function majEntreeEspace() {
-  const nav = typeof document !== 'undefined' ? $('#tabs') : null;
-  // La barre pas encore construite : construireNavigation posera l'entrée.
-  const liste = nav && META ? nav.querySelector('.nav-entrees') : null;
-  if (!liste) return;
+  // Le menu pas encore construit : construireNavigation posera l'entrée.
+  const groupe = META ? groupeNav('bi') : null;
+  if (!groupe) return;
   // L'entrée que le châssis a posée, jamais l'onglet d'une instance qui
   // porterait la clé `espace` (celui-là garde sa place).
-  const ancienne = Array.from(liste.children).find((c) => c.dataset && c.dataset.chassis === '1'
+  const ancienne = Array.from(groupe.children).find((c) => c.dataset && c.dataset.chassis === '1'
     && c.dataset.tab === 'espace') || null;
   const voulue = espaceEnBarre();
   if (voulue && !ancienne) {
     const v = VUES_RESERVEES.find((x) => x.cle === 'espace');
-    liste.insertBefore(entreeReservee(v), liste.firstChild);
+    groupe.insertBefore(entreeReservee(v), groupe.querySelector('a'));
     marquerNavActive();
   } else if (!voulue && ancienne) {
     ancienne.remove();
   }
+  majGroupesNav();
 }
 
-/* Les entrées vivent dans UNE liste (`.nav-entrees`), entre la
-   marque et la zone du compte : le rail la tient en colonne, la barre du
-   haut en fait une rangée qui défile au doigt — posées à même la barre,
-   la marque et le compte auraient défilé avec les portes. */
+/* LE MENU EN DEUX GROUPES — « Vos chiffres » : les portes ou les onglets de
+   l'instance, puis ses tableaux ; « Votre BI » : les pages du châssis. Un
+   groupe sans entrée ne montre pas son titre. */
+const GROUPES_NAV = [['chiffres', 'Vos chiffres'], ['bi', 'Votre BI']];
+
+function groupeNav(cle) {
+  return typeof document !== 'undefined' ? document.querySelector(`#tabs .nav-groupe[data-groupe="${cle}"]`) : null;
+}
+
+function majGroupesNav() {
+  for (const [cle] of GROUPES_NAV) {
+    const g = groupeNav(cle);
+    if (g) g.hidden = g.children.length < 2;
+  }
+}
+
+/* Les entrées vivent dans UNE liste (`.nav-entrees`), entre la marque et le
+   compte : elle seule défile quand elle dépasse. */
 function construireNavigation(nav) {
   const portes = META.portes || [];
   const parCle = {};
   for (const t of META.tabs) parCle[t.key] = t;
   const liste = document.createElement('div');
   liste.className = 'nav-entrees';
+  const groupes = {};
+  for (const [cle, titre] of GROUPES_NAV) {
+    const g = document.createElement('div');
+    g.className = 'nav-groupe';
+    g.setAttribute('data-groupe', cle);
+    g.setAttribute('role', 'group');
+    g.setAttribute('aria-labelledby', `nav-groupe-${cle}`);
+    const t = document.createElement('p');
+    t.className = 'nav-groupe-titre';
+    t.setAttribute('id', `nav-groupe-${cle}`);
+    t.textContent = titre;
+    g.appendChild(t);
+    liste.appendChild(g);
+    groupes[cle] = g;
+  }
   nav.appendChild(liste);
 
-  entreesReservees(true).forEach((a) => liste.appendChild(a));
   if (!portes.length) {                       // repli : la liste plate
-    // Les onglets d'un outil vivent au menu du compte, jamais dans la barre —
+    // Les onglets d'un outil vivent au menu du compte, jamais ici —
     // même quand le lecteur ne voit aucune porte (/api/meta ne la sert pas).
     const outils = new Set((META.outils || []).flatMap((o) => (Array.isArray(o.tabs) ? o.tabs : [])));
     META.tabs.filter((t) => !outils.has(t.key))
-      .forEach((t) => liste.appendChild(avecIcone(lienOnglet(t), iconeDe(t.key))));
-  } else {
-    nav.classList.add('nav-portes');           // le style des portes lui est scopé
-    construirePortes(liste, portes, parCle);
-  }
-  // Les tableaux, après les entrées de l'instance, avant les pages du châssis.
+      .forEach((t) => groupes.chiffres.appendChild(avecIcone(lienOnglet(t), iconeDe(t.key))));
+  } else construirePortes(groupes.chiffres, portes, parCle);
   const tableaux = entreeTableaux();
-  if (tableaux) {
-    nav.classList.add('nav-portes');
-    liste.appendChild(tableaux);
-  }
-  entreesReservees(false).forEach((a) => liste.appendChild(a));
-  suivreDefilement(liste);
+  if (tableaux) groupes.chiffres.appendChild(tableaux);
+  entreesReservees().forEach((a) => groupes.bi.appendChild(a));
+  majGroupesNav();
+  // Avant la première page : les portes que le lecteur a dépliées (showTab ajoute celle de la page).
+  _portesDepliees = new Set(portesRetenues());
+  majPortes();
 }
 
-/* « Tableaux » — une entrée à elle : un bouton qui déplie un panneau de
-   liens (`aria-expanded`) — les tableaux que le lecteur lit (officiels,
-   partagés, les siens), chacun avec sa portée. Une porte qui regroupe,
-   elle, se déplie en place (construirePortes). Chaque lien est un
-   `<a data-tab="tdb-<id>">` (lienOnglet : son titre, venu de la base,
-   passe par textContent). Aucun tableau : aucune entrée — Mon espace dit
-   comment en composer un —, sauf quand la mesure des droits en a retenu
-   (`tableaux_mesure`) : le panneau le dit alors (TABLEAUX_RETENUS), jamais
-   « rien » sans réserve. */
+/* « Tableaux » — une porte de plus, qui se déplie comme les autres : les
+   tableaux que le lecteur lit (officiels, partagés, les siens), chacun avec
+   sa portée. Chaque lien est un `<a data-tab="tdb-<id>">` (lienOnglet : son
+   titre, venu de la base, passe par textContent). Aucun tableau : aucune
+   entrée — Mon espace dit comment en composer un —, sauf quand la mesure
+   des droits en a retenu (`tableaux_mesure`) : la porte le dit alors
+   (TABLEAUX_RETENUS), jamais « rien » sans réserve. */
+const PORTE_TABLEAUX = '@tableaux';
 const QUESTION_TABLEAUX = 'Des cartes réunies sous un titre : les tableaux officiels, les partagés, les vôtres';
 
 // Des tableaux retenus faute de verdict, selon la liste que la page connaît.
@@ -6476,77 +6915,47 @@ function entreeTableaux() {
   const liste = tableauxDeMeta();
   const retenus = tableauxRetenus();
   if (!liste.length && !retenus) return null;
-  const enveloppe = document.createElement('span');
-  enveloppe.className = 'porte porte-tableaux a-pop';
-  const bouton = document.createElement('button');
-  bouton.type = 'button';
-  bouton.className = 'porte-btn';
-  bouton.innerHTML = 'Tableaux<span class="porte-chev" aria-hidden="true">▾</span>';
-  avecIcone(bouton, 'grille');
-  bouton.title = QUESTION_TABLEAUX;
-  // Un panneau de liens qui se déplie, pas un menu ARIA (ni flèches, ni
-  // menuitem) : `aria-expanded` seul, comme le menu du compte.
-  bouton.setAttribute('aria-expanded', 'false');
-  const menu = document.createElement('div');
-  menu.className = 'porte-menu';
-  const q = document.createElement('div');
-  q.className = 'porte-q';
-  q.textContent = QUESTION_TABLEAUX;
-  menu.appendChild(q);
+  const P = porteDepliable(PORTE_TABLEAUX, 'nav-porte-tableaux', 'Tableaux', 'grille', QUESTION_TABLEAUX);
+  P.enveloppe.classList.add('porte-tableaux');
   for (const t of liste) {
-    const a = lienOnglet({ key: cleDeTableau(t.id), label: t.titre || `Tableau n° ${t.id}` });
+    const cle = cleDeTableau(t.id);
+    const a = lienOnglet({ key: cle, label: t.titre || `Tableau n° ${t.id}` });
     const badge = document.createElement('span');
     // Un officiel suspendu le reste — il n'engage pas, son badge le dit.
     const suspendu = t.portee === 'officiel' && !t.engage;
     badge.className = `badge-etat badge-portee badge-portee-${suspendu ? 'suspendu' : t.portee}`;
     badge.textContent = suspendu ? 'Officiel · suspendu' : LIBELLES_PORTEES[t.portee];
     a.appendChild(badge);
-    menu.appendChild(a);
+    P.menu.appendChild(a);
+    // Le tableau de la page ouverte, composé à l'instant : sa porte se déplie sur lui.
+    if (cle === currentTab && !_porteDesOnglets.has(cle)) _portesDepliees.add(PORTE_TABLEAUX);
+    _porteDesOnglets.set(cle, PORTE_TABLEAUX);
   }
   if (retenus) {
-    const note = document.createElement('div');
-    note.className = 'porte-q porte-note';
+    const note = document.createElement('p');
+    note.className = 'porte-note';
     note.textContent = TABLEAUX_RETENUS;
-    menu.appendChild(note);
+    P.menu.appendChild(note);
   }
-  // Le menu s'ouvre à droite du rail, APRÈS son bord, comme celui du
-  // compte. Sous la barre du haut, l'entrée est une pastille de la
-  // première rangée : son menu s'ouvre dessous, calé sur elle.
-  bouton.onclick = (ev) => {
-    ev.stopPropagation();
-    basculerPopover(enveloppe, bouton, menu, () => (enRail()
-      ? { cote: 'droite', aligne: 'debut', ecart: ecartHorsDuRail(bouton, 10) } : { cote: 'bas', aligne: 'debut' }));
-  };
-  enveloppe.appendChild(bouton);
-  enveloppe.appendChild(menu);
-  return enveloppe;
+  return P.enveloppe;
 }
 
 /* Après init (un tableau composé, renommé, supprimé ; le tour de
-   /api/meta) : l'entrée se refait EN PLACE, dans la liste des entrées —
-   avant les pages du châssis hors tête, sinon au bout de la liste.
+   /api/meta) : l'entrée se refait EN PLACE, en fin de « Vos chiffres ».
    construireNavigation ne tourne qu'une fois. */
 function majEntreeTableaux() {
-  const nav = $('#tabs');
-  if (!nav || !META) return;
-  const liste = nav.querySelector('.nav-entrees') || nav;
-  const ancienne = liste.querySelector('.porte-tableaux');
+  const groupe = META ? groupeNav('chiffres') : null;
+  if (!groupe) return;
+  const ancienne = groupe.querySelector('.porte-tableaux');
   const neuve = entreeTableaux();
-  if (neuve) {
-    const apres = VUES_RESERVEES.filter((v) => !v.tete && !v.retiree).map((v) => v.cle);
-    // Avant l'entrée d'une page du châssis (`dataset.chassis`), jamais devant
-    // l'onglet d'une instance qui porterait la même clé.
-    const ref = ancienne || Array.from(liste.children).find((c) => (c.dataset
-      && c.dataset.chassis === '1' && apres.includes(c.dataset.tab))
-      || (c.classList && c.classList.contains('cockpit-actions'))) || null;
-    liste.insertBefore(neuve, ref);
-    nav.classList.add('nav-portes');
-  }
+  if (neuve) groupe.insertBefore(neuve, ancienne);
   if (ancienne) ancienne.remove();
+  majGroupesNav();
+  majPortes();
   marquerNavActive();
 }
 
-// La page ouverte se surligne dans la barre (et sa porte avec elle).
+// La page ouverte se surligne dans le menu (et sa porte avec elle).
 /* L'entrée de la page ouverte : la classe pour l'œil, `aria-current` pour
    un lecteur d'écran — sans lui, rien ne dit quelle page est ouverte. */
 function marquerLiensNav(tabKey) {
@@ -6566,35 +6975,23 @@ function marquerNavActive() {
 /* ── LES PORTES QUI SE DÉPLIENT ───────────────────────────────────────────
    Une porte qui regroupe porte un BOUTON — `aria-expanded`, `aria-controls`
    vers le groupe de ses onglets — : un clic, Entrée ou Espace la déplie ou
-   la replie. Toutes dépliées, les portes feraient un rail plus haut que
-   l'écran, et sa liste défilerait sous le compte.
+   la replie. Toutes dépliées, les portes feraient un menu plus haut que
+   l'écran.
 
-   Dans le rail, la porte de la page ouverte est dépliée ; les autres sont
-   repliées — leur nom et leur icône —, sauf celles que le lecteur a
-   dépliées lui-même : ce choix se retient dans le navigateur
-   (`doctrine.portes` : les portes dépliées à la main ; une porte repliée à
-   la main en sort), lu et écrit sous garde — sans stockage, la page marche
-   et le choix vaut pour elle. Changer de page déplie toujours la porte de
-   la nouvelle page ; repliée à la main, la porte de la page ouverte le
-   reste jusque-là.
-
-   Sous la barre du haut, une seule seconde rangée : elle montre les
-   onglets de LA porte dépliée — celle de la page ouverte, ou celle que le
-   lecteur vient de toucher pour y choisir un onglet (rien de retenu : la
-   page suivante la remet sur sa porte). Toucher la porte montrée la
-   replie, et la rangée s'en va.
-
-   L'état se lit dans `aria-expanded` — la feuille ne lit que lui — et se
-   pose pour la barre du moment : il se recalcule quand la fenêtre passe
-   du rail à la barre du haut (une tablette qu'on tourne). */
+   La porte de la page ouverte est dépliée ; les autres sont repliées — leur
+   nom et leur icône —, sauf celles que le lecteur a dépliées lui-même : ce
+   choix se retient dans le navigateur (`doctrine.portes` : les portes
+   dépliées à la main ; une porte repliée à la main en sort), lu et écrit
+   sous garde — sans stockage, la page marche et le choix vaut pour elle.
+   Changer de page déplie toujours la porte de la nouvelle page ; repliée à
+   la main, la porte de la page ouverte le reste jusque-là. L'état se lit
+   dans `aria-expanded` — la feuille ne lit que lui. */
 const PORTES_CLE = 'doctrine.portes';
 const PORTES_RETENUES_MAX = 24;
-let _portesRetenues = null;          // les portes dépliées à la main (le rail), lues une fois
-let _portesDepliees = new Set();     // le rail : les portes dépliées maintenant
-let _porteMontree = null;            // la barre du haut : la porte de la seconde rangée
+let _portesRetenues = null;          // les portes dépliées à la main, lues une fois
+let _portesDepliees = new Set();     // les portes dépliées maintenant
 let _pagePortes;                     // la page pour laquelle l'état s'est posé
 const _porteDesOnglets = new Map();  // un onglet → la porte qui le regroupe
-let _suiviBarre = false;
 
 function portesRetenues() {
   if (_portesRetenues) return _portesRetenues;
@@ -6617,124 +7014,80 @@ function retenirPortes() {
   } catch (_e) { /* stockage refusé (navigation privée) : le choix vaut pour cette page */ }
 }
 
-// L'état des portes posé sur leurs boutons, pour la barre du moment.
+// L'état des portes posé sur leurs boutons.
 function majPortes() {
-  const rail = enRail();
   document.querySelectorAll('#tabs .porte[data-porte]').forEach((p) => {
-    const cle = p.getAttribute('data-porte');
     const b = p.querySelector('.porte-btn');
-    if (b) b.setAttribute('aria-expanded', String(rail ? _portesDepliees.has(cle) : _porteMontree === cle));
+    if (b) b.setAttribute('aria-expanded', String(_portesDepliees.has(p.getAttribute('data-porte'))));
   });
 }
 
-/* Le geste du lecteur : la porte se déplie ou se replie (le rail le
-   retient). Sous la barre du haut, la porte touchée vient au milieu de sa
-   rangée : ses onglets sont dessous. */
-function basculerPorte(cle, bouton) {
-  if (enRail()) {
-    const deplier = !_portesDepliees.has(cle);
-    if (deplier) { _portesDepliees.add(cle); portesRetenues().add(cle); }
-    else { _portesDepliees.delete(cle); portesRetenues().delete(cle); }
-    retenirPortes();
-  } else {
-    _porteMontree = _porteMontree === cle ? null : cle;
-  }
+// Le geste du lecteur : la porte se déplie ou se replie, et le navigateur le retient.
+function basculerPorte(cle) {
+  if (_portesDepliees.has(cle)) { _portesDepliees.delete(cle); portesRetenues().delete(cle); }
+  else { _portesDepliees.add(cle); portesRetenues().add(cle); }
+  retenirPortes();
   majPortes();
-  amenerEnVue();
-  if (!enRail() && _porteMontree === cle && bouton && typeof bouton.closest === 'function') {
-    centrerDans(bouton.closest('.nav-entrees'), bouton);
-  }
 }
 
 /* Une page s'ouvre (showTab, une page du menu) : la porte de la nouvelle
-   page se déplie, les autres reprennent le choix du lecteur ; la seconde
-   rangée de la barre du haut revient sur elle. La même page rouverte (un
-   sous-onglet) ne défait rien. */
+   page se déplie, les autres reprennent le choix du lecteur. La même page
+   rouverte (un sous-onglet) ne défait rien. */
 function suivrePortes(cle) {
   if (cle !== _pagePortes) {
     _pagePortes = cle;
     const porte = _porteDesOnglets.get(cle) || null;
     _portesDepliees = new Set(portesRetenues());
     if (porte) _portesDepliees.add(porte);
-    _porteMontree = porte;
-    majPortes();
-    amenerEnVue();
-  } else majPortes();
-}
-
-/* Le rail et la barre du haut se relaient avec la fenêtre : l'état des
-   portes se repose pour celle qui s'affiche. Branché une fois, à la
-   première porte posée — jamais au chargement. */
-function suivreBarre() {
-  if (_suiviBarre || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-  _suiviBarre = true;
-  try {
-    const mq = window.matchMedia(REQUETE_RAIL);
-    const changer = () => { majPortes(); amenerEnVue(); };
-    if (mq && typeof mq.addEventListener === 'function') mq.addEventListener('change', changer);
-    else if (mq && typeof mq.addListener === 'function') mq.addListener(changer);
-  } catch (_e) { /* un confort : l'état se reposera à la page suivante */ }
-}
-
-/* ── LES RANGÉES QUI DÉFILENT (la barre du haut) ──────────────────────────
-   Les entrées et les onglets de la porte montrée défilent de côté, au
-   doigt, sans barre de défilement visible : la rangée estompe son bord
-   quand des pastilles y sont cachées (`data-avant`, `data-apres`, posés au
-   défilement, quand sa taille change, et à chaque page), et la pastille de
-   la page ouverte est amenée en vue — la rangée défile, jamais la page.
-   Dans le rail, rien ne défile de côté : sans effet. */
-const _defilements = new Set();
-
-function suivreDefilement(bande) {
-  if (!bande || typeof bande.addEventListener !== 'function') return;
-  const poser = () => {
-    const x = Number(bande.scrollLeft) || 0;
-    const reste = (Number(bande.scrollWidth) || 0) - (Number(bande.clientWidth) || 0) - x;
-    for (const [nom, oui] of [['data-avant', x > 1], ['data-apres', reste > 1]]) {
-      if (oui) bande.setAttribute(nom, '');
-      else bande.removeAttribute(nom);
-    }
-  };
-  bande.addEventListener('scroll', poser, { passive: true });
-  /* Atteinte au clavier, une pastille vient au milieu de sa rangée : le
-     navigateur la laissait à demi cachée sous le bord estompé. */
-  bande.addEventListener('focusin', (ev) => centrerDans(bande, ev && ev.target));
-  if (typeof ResizeObserver === 'function') new ResizeObserver(poser).observe(bande);
-  _defilements.add(poser);
-  poser();
-}
-
-/* Fait défiler `bande` (et elle seule) pour centrer `el` — quand elle a de
-   quoi défiler et que `el` n'est pas déjà en vue, hors de ses bords
-   estompés (BORD_ESTOMPE) : une pastille visible ne bouge pas. */
-const BORD_ESTOMPE = 28;
-
-function centrerDans(bande, el) {
-  if (!bande || !el || typeof bande.getBoundingClientRect !== 'function'
-      || typeof el.getBoundingClientRect !== 'function') return;
-  if (!(Number(bande.scrollWidth) > Number(bande.clientWidth))) return;
-  const b = bande.getBoundingClientRect();
-  const r = el.getBoundingClientRect();
-  if (!b.width || !r.width) return;
-  const x = Number(bande.scrollLeft) || 0;
-  const avant = x > 1 ? BORD_ESTOMPE : 0;
-  const apres = x + Number(bande.clientWidth) < Number(bande.scrollWidth) - 1 ? BORD_ESTOMPE : 0;
-  if (r.left >= b.left + avant && r.right <= b.right - apres) return;
-  bande.scrollLeft = x + Math.round((r.left + r.width / 2) - (b.left + b.width / 2));
-}
-
-function amenerEnVue() {
-  const liste = typeof document !== 'undefined' ? document.querySelector('#tabs .nav-entrees') : null;
-  if (liste) {
-    const lien = liste.querySelector('a.active');
-    const porte = lien && typeof lien.closest === 'function' ? lien.closest('.porte') : null;
-    centrerDans(liste, porte ? porte.querySelector('.porte-btn') : lien);
-    if (porte) centrerDans(porte.querySelector('.porte-menu'), lien);
   }
-  _defilements.forEach((poser) => poser());
+  majPortes();
+  montrerEntree();
 }
 
-function construirePortes(liste, portes, parCle) {
+/* L'entrée de la page ouverte se montre quand la liste défile — la liste
+   seule bouge, jamais la page. */
+function montrerEntree() {
+  const liste = typeof document !== 'undefined' ? document.querySelector('#tabs .nav-entrees') : null;
+  const a = liste ? liste.querySelector('a.active') : null;
+  if (!a || typeof a.getBoundingClientRect !== 'function') return;
+  const r = a.getBoundingClientRect();
+  const b = liste.getBoundingClientRect();
+  if (!r.height || !b.height) return;
+  if (r.top < b.top) liste.scrollTop -= Math.ceil(b.top - r.top) + 8;
+  else if (r.bottom > b.bottom) liste.scrollTop += Math.ceil(r.bottom - b.bottom) + 8;
+}
+
+/* Une porte qui regroupe : le bouton qui la déplie — son nom, son icône, son
+   chevron — et le groupe de ses liens (`role="group"`), qui porte le nom de
+   la porte lui-même. → {enveloppe, menu}. */
+function porteDepliable(cle, id, nom, icone, question) {
+  const enveloppe = document.createElement('span');
+  enveloppe.className = 'porte';
+  enveloppe.setAttribute('data-porte', cle);
+  const bouton = document.createElement('button');
+  bouton.type = 'button';
+  bouton.className = 'porte-btn';
+  bouton.textContent = nom;
+  const chevron = document.createElement('span');
+  chevron.className = 'porte-chev';
+  chevron.setAttribute('aria-hidden', 'true');
+  bouton.appendChild(chevron);
+  avecIcone(bouton, icone);
+  if (question) bouton.title = question;
+  bouton.setAttribute('aria-controls', id);
+  bouton.setAttribute('aria-expanded', 'false');
+  bouton.onclick = () => basculerPorte(cle);
+  const menu = document.createElement('div');
+  menu.className = 'porte-menu';
+  menu.setAttribute('id', id);
+  menu.setAttribute('role', 'group');
+  menu.setAttribute('aria-label', nom);
+  enveloppe.appendChild(bouton);
+  enveloppe.appendChild(menu);
+  return { enveloppe, menu };
+}
+
+function construirePortes(groupe, portes, parCle) {
   portes.forEach((p, i) => {
     const onglets = (p.tabs || []).map((k) => parCle[k]).filter(Boolean);
     if (!onglets.length) return;
@@ -6744,52 +7097,18 @@ function construirePortes(liste, portes, parCle) {
       a.textContent = p.label || onglets[0].label;
       avecIcone(a, iconeDe(p.key) || iconeDe(onglets[0].key));
       if (p.question) a.title = p.question;
-      liste.appendChild(a);
+      groupe.appendChild(a);
       return;
     }
 
-    /* Une porte qui regroupe : un bouton qui la déplie (voir plus haut), son
-       chevron, son icône ; le groupe de ses onglets (`role="group"`) porte
-       le nom de la porte lui-même (`aria-label`) — nommé par le bouton, il
-       s'annonçait avec le chevron (« Pilotage ▾ »). Seule la réserve des
-       Tableaux (entreeTableaux) ouvre un panneau qui flotte. */
     const cle = String(p.key || `porte-${i}`);
-    const id = `nav-porte-${i}`;
-    const enveloppe = document.createElement('span');
-    enveloppe.className = 'porte';
-    enveloppe.setAttribute('data-porte', cle);
-    const bouton = document.createElement('button');
-    bouton.type = 'button';
-    bouton.className = 'porte-btn porte-titre';
-    bouton.innerHTML = `${escHtml(p.label)}<span class="porte-chev" aria-hidden="true">▾</span>`;
-    avecIcone(bouton, iconeDe(p.key));
-    if (p.question) bouton.title = p.question;
-    bouton.setAttribute('aria-controls', id);
-    bouton.onclick = () => basculerPorte(cle, bouton);
-    const menu = document.createElement('div');
-    menu.className = 'porte-menu';
-    menu.setAttribute('id', id);
-    menu.setAttribute('role', 'group');
-    menu.setAttribute('aria-label', String(p.label || ''));
-    if (p.question) {
-      const q = document.createElement('div');
-      q.className = 'porte-q';
-      q.textContent = p.question;
-      menu.appendChild(q);
-    }
+    const P = porteDepliable(cle, `nav-porte-${i}`, String(p.label || ''), iconeDe(p.key), p.question);
     onglets.forEach((t) => {
-      menu.appendChild(lienOnglet(t));
+      P.menu.appendChild(lienOnglet(t));
       _porteDesOnglets.set(t.key, cle);
     });
-    enveloppe.appendChild(bouton);
-    enveloppe.appendChild(menu);
-    liste.appendChild(enveloppe);
-    suivreDefilement(menu);
+    groupe.appendChild(P.enveloppe);
   });
-  // Avant la première page : les portes que le lecteur a dépliées (showTab ajoute celle de la page).
-  _portesDepliees = new Set(portesRetenues());
-  majPortes();
-  suivreBarre();
 }
 
 /* L'entrée parente se surligne quand un de ses onglets est ouvert : sans
@@ -6819,14 +7138,13 @@ const SVG_FRAICHEUR = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M14 8a6 6 0 1 1-1.76-4.24M14 2v4h-4" stroke="currentColor"
         stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
-/* Ce que dit la fraîcheur — la pilule de la barre et, sur un téléphone, le
-   menu du compte (blocBarreDuMenu) : `texte` (la date de la synchro, ou la
-   démonstration) et `bulle` (son explication, en HTML), `alerte`, `demo`.
-   `unknown` compte comme une raison de ne pas rassurer : la pilule dit la
-   fraîcheur, et on ne sait pas si elle est fraîche. */
+/* Ce que dit la fraîcheur, au bas du menu : `texte` (la date de la synchro,
+   ou la démonstration) et `bulle` (son explication, en HTML), `alerte`,
+   `demo`. `unknown` compte comme une raison de ne pas rassurer : la ligne
+   dit la fraîcheur, et on ne sait pas si elle est fraîche. */
 function fraicheurDite() {
   if (META.demo === true) {
-    return { demo: true, alerte: false, texte: 'Démonstration · chiffres inventés',
+    return { demo: true, alerte: false, texte: 'Démonstration, chiffres inventés',
       bulle: `Les chiffres de ce cockpit sont <b>inventés</b>, à l’échelle de
         l’entreprise, pour montrer ce qu’il contiendra. Chacun est
         marqué « Exemple ». Les vrais les remplacent dès que vos outils sont connectés.` };
@@ -6837,41 +7155,51 @@ function fraicheurDite() {
   const alerte = !!(META.sante && META.sante.level !== 'ok' && META.sante.level !== undefined);
   const cause = alerte && META.sante.level === 'unknown' ? SANTE_INCONNUE
     : 'La synchronisation est en échec : les chiffres ne bougent plus';
-  return { demo: false, alerte, texte: brut ? fmtDt(brut) : 'Date de synchronisation inconnue',
+  return { demo: false, alerte,
+    texte: brut ? `Mis à jour le ${fmtDt(brut).replace(' ', ' à ')}` : 'Date de mise à jour inconnue',
     bulle: `${relatif ? `Dernière synchronisation <b>${relatif}</b>. ` : ''}
         Données jusqu’au <b>${escHtml(dateCompte(META.ctx?.cutoff))}</b>.
         ${alerte ? `<br>⚠ ${cause}.` : ''}` };
 }
 
-/* La barre se pose AVANT la première donnée.
+/* Le menu se pose AVANT la première donnée.
 
    L'en-tête d'instance n'est pas une interface : c'est une RÉSERVE DE
    PIÈCES (la marque, les boutons propres à l'application) que le châssis
-   déménage dans sa propre barre. Tant qu'il n'était vidé qu'après
-   `/api/meta`, il restait peint pendant toute l'attente — l'ancien bandeau
-   réapparaissait une seconde à chaque rechargement, montrant comme vivant
-   un chrome qui n'existe plus. La feuille du core le masque donc dès le
-   premier rendu, et cette fonction pose immédiatement la vraie barre : la
-   marque, et une pilule d'attente à la place de la fraîcheur. Rien ici ne
-   lit META — c'est la condition pour que ça tourne avant elle.
+   déménage dans son menu. La feuille du core le masque dès le premier
+   rendu, et cette fonction pose immédiatement la vraie barre : la marque,
+   et une ligne d'attente à la place de la fraîcheur. Rien ici ne lit META —
+   c'est la condition pour que ça tourne avant elle.
 
    Idempotente : `construireBarre()` la rappelle et reprend ce qu'elle a
    posé, elle ne recrée rien. */
 function poserBarreProvisoire() {
   const nav = $('#tabs');
   if (!nav || !nav.parentNode || document.body.classList.contains('barre-cockpit')) return;
+  const tete = document.createElement('div');
+  tete.className = 'nav-tete';
+  const rangee = document.createElement('div');
+  rangee.className = 'nav-marque';
   const entete = document.querySelector('header');
+  let nom = '';
   if (entete) {
     const marque = entete.querySelector('.brand') || entete.querySelector('h1');
+    const h1 = entete.querySelector('h1');
+    nom = h1 ? String(h1.textContent || '').trim() : '';
     if (marque) {
       const m = document.createElement('span');
       m.className = 'cockpit-marque';
       m.appendChild(marque);
-      nav.insertBefore(m, nav.firstChild);
+      rangee.appendChild(m);
       try { poserMarque(marque); } catch (e) { console.warn('marque :', e); }
     }
     entete.hidden = true;
   }
+  rangee.appendChild(boutonIcone('btn-fermer-menu', 'fermer', 'Fermer le menu', () => fermerMenu()));
+  tete.appendChild(rangee);
+  nav.insertBefore(tete, nav.firstChild);
+  nav.setAttribute('aria-label', 'Pages');
+  poserBarreHaut(nav, nom);
   poserEnTetePage();
   const zone = document.createElement('div');
   zone.className = 'cockpit-actions';
@@ -6881,84 +7209,108 @@ function poserBarreProvisoire() {
   zone.appendChild(attente);
   nav.appendChild(zone);
   document.body.classList.add('barre-cockpit');
-  /* Provisoire, la barre se tait un instant (`barre-provisoire`, la feuille
-     la cache) : sans session, /api/meta répond 401 en quelques dizaines de
-     millisecondes et l'écran de connexion la couvre — elle ne doit pas
-     paraître le temps d'un éclair avant lui. Une réponse plus lente la laisse
+  /* Provisoire, le menu se tait un instant (`barre-provisoire`, la feuille
+     le cache) : sans session, /api/meta répond 401 en quelques dizaines de
+     millisecondes et l'écran de connexion le couvre — il ne doit pas
+     paraître le temps d'un éclair avant lui. Une réponse plus lente le laisse
      paraître (la page n'est jamais nue plus de BARRE_DELAI_MS) ; le cockpit
-     qui s'ouvre la montre aussitôt (construireBarre). Un minuteur, pas une
+     qui s'ouvre le montre aussitôt (construireBarre). Un minuteur, pas une
      animation : la feuille éteint les animations sous prefers-reduced-motion,
      et l'éclair reviendrait pour qui les a coupées. */
   document.body.classList.add('barre-provisoire');
   if (typeof setTimeout === 'function') setTimeout(montrerBarre, BARRE_DELAI_MS);
-  suivreZoneBas(nav, zone);
-  suivreBarreHaut(nav);
 }
 
-// Le temps que la barre provisoire se tait : au-delà, une réponse lente de
-// /api/meta laisserait la page nue ; en deçà, un 401 ne la montre jamais.
+/* ── LA BARRE DU HAUT — une fenêtre étroite ou basse ──────────────────────
+   Le menu y est rangé : un bouton l'ouvre en grand, la loupe cherche un
+   chiffre, le nom de la BI se lit au milieu. Ouvert, le menu prend le focus,
+   le garde (un Tab qui en sort y revient) et le rend au bouton en se
+   fermant : par sa croix, par Échap, par le voile, ou parce qu'on a choisi
+   une page. À côté de la page (enRail), rien de tout cela ne joue. */
+function poserBarreHaut(nav, nom) {
+  const barre = document.createElement('div');
+  barre.className = 'barre-haut';
+  const ouvrir = boutonIcone('btn-menu', 'menu', 'Ouvrir le menu', () => ouvrirMenu());
+  ouvrir.setAttribute('aria-controls', 'tabs');
+  ouvrir.setAttribute('aria-expanded', 'false');
+  const titre = document.createElement('span');
+  titre.className = 'barre-haut-nom';
+  titre.textContent = nom;
+  barre.appendChild(ouvrir);
+  barre.appendChild(titre);
+  barre.appendChild(boutonIcone('btn-chercher', 'chercher', 'Trouver un chiffre', () => ouvrirRecherche()));
+  const voile = document.createElement('div');
+  voile.className = 'nav-voile';
+  voile.onclick = () => fermerMenu();
+  nav.parentNode.insertBefore(barre, nav);
+  nav.parentNode.insertBefore(voile, nav);
+  if (typeof nav.addEventListener === 'function') {
+    /* Une page choisie, un geste du menu du compte : les menus se ferment
+       AVANT que le geste ne parte (`capture`) — ce qu'il ouvre rendra le
+       focus à un bouton qui se voit encore. Le recalcul reste : son statut
+       se lit dessous. */
+    nav.addEventListener('click', (ev) => {
+      const el = ev && ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('a, .item') : null;
+      if (!el || el.id === 'refresh-all') return;
+      const O = _popOuvert;
+      if (O && O.panneau && O.panneau.contains(el) && typeof O.bouton.focus === 'function') O.bouton.focus();
+      fermerPopovers();
+      fermerMenu();
+    }, true);
+  }
+  document.addEventListener('focusin', (ev) => {
+    if (!menuOuvert() || !ev || !ev.target || ev.target.nodeType !== 1 || nav.contains(ev.target)) return;
+    const croix = nav.querySelector('.btn-fermer-menu');
+    if (croix && typeof croix.focus === 'function') croix.focus();
+  });
+  // La fenêtre s'élargit : le menu reprend sa place, à gauche de la page.
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  try {
+    const mq = window.matchMedia(REQUETE_RAIL);
+    const changer = () => { fermerPopovers(); fermerMenu(); };
+    if (mq && typeof mq.addEventListener === 'function') mq.addEventListener('change', changer);
+    else if (mq && typeof mq.addListener === 'function') mq.addListener(changer);
+  } catch (_e) { /* un confort : le menu se refermera par sa croix */ }
+}
+
+function menuOuvert() {
+  return typeof document !== 'undefined' && !!document.body && !!document.body.classList
+    && document.body.classList.contains('menu-ouvert');
+}
+
+function ouvrirMenu() {
+  const nav = $('#tabs');
+  if (!nav || enRail() || menuOuvert()) return;
+  document.body.classList.add('menu-ouvert');
+  const bouton = document.querySelector('.btn-menu');
+  if (bouton) bouton.setAttribute('aria-expanded', 'true');
+  montrerEntree();
+  const croix = nav.querySelector('.btn-fermer-menu');
+  if (croix && typeof croix.focus === 'function') croix.focus();
+}
+
+function fermerMenu() {
+  if (!menuOuvert()) return;
+  document.body.classList.remove('menu-ouvert');
+  const bouton = document.querySelector('.btn-menu');
+  if (!bouton) return;
+  bouton.setAttribute('aria-expanded', 'false');
+  if (typeof bouton.focus === 'function') bouton.focus();
+}
+
+// Le temps que le menu provisoire se tait : au-delà, une réponse lente de
+// /api/meta laisserait la page nue ; en deçà, un 401 ne le montre jamais.
 const BARRE_DELAI_MS = 400;
 
-/* La barre provisoire se montre — au bout du délai, ou dès que le cockpit
-   s'ouvre (ou ne peut pas s'ouvrir : la page d'échec garde sa barre). */
+/* Le menu provisoire se montre — au bout du délai, ou dès que le cockpit
+   s'ouvre (ou ne peut pas s'ouvrir : la page d'échec garde le sien). */
 function montrerBarre() {
   if (document.body && document.body.classList) document.body.classList.remove('barre-provisoire');
 }
 
-/* Le focus clavier ne passe pas SOUS la zone collée au bas du rail : la
-   feuille fait réserver à chaque entrée de la liste la hauteur de la zone
-   (`scroll-margin-bottom`, qui lit `--zone-bas`), et une entrée atteinte
-   par Tab défile au-dessus d'elle — sans cette réserve, elle restait
-   derrière la zone, le navigateur ne défilant pas tant que l'entrée est
-   dans la boîte du rail. La hauteur change (une barre de défilement
-   classique fait passer le compte à la ligne, la fraîcheur et la licence
-   se réécrivent) : elle se mesure à chaque changement. Sans
-   ResizeObserver, la mesure du moment, puis le repli de la feuille. */
-function suivreZoneBas(nav, zone) {
-  if (!nav || !zone || !nav.style || typeof nav.style.setProperty !== 'function') return;
-  const poser = () => {
-    const h = typeof zone.getBoundingClientRect === 'function' ? zone.getBoundingClientRect().height : 0;
-    if (h > 0) nav.style.setProperty('--zone-bas', `${Math.ceil(h)}px`);
-  };
-  poser();
-  if (typeof ResizeObserver === 'function') new ResizeObserver(poser).observe(zone);
-}
-
-/* De même, le focus ne passe pas SOUS la barre du haut quand elle colle (une
-   tablette debout) : la feuille réserve en haut du document la hauteur de
-   la barre (`scroll-padding-top` de `html`, qui lit `--barre-haut`), et un
-   élément atteint au clavier, ou amené par `scrollIntoView`, s'arrête sous
-   elle. La hauteur change avec la largeur, les portes posées, la fraîcheur
-   et la licence réécrites : elle se mesure à chaque changement. Mesurée
-   aussi sous le rail (toute la hauteur de l'écran), elle n'y est pas lue. */
-function suivreBarreHaut(nav) {
-  const racine = document.documentElement;
-  if (!nav || !racine || !racine.style || typeof racine.style.setProperty !== 'function') return;
-  const poser = () => {
-    const h = typeof nav.getBoundingClientRect === 'function' ? nav.getBoundingClientRect().height : 0;
-    if (h > 0) racine.style.setProperty('--barre-haut', `${Math.ceil(h)}px`);
-  };
-  poser();
-  if (typeof ResizeObserver === 'function') new ResizeObserver(poser).observe(nav);
-}
-
-/* La pilule dit la version installée et l'état de la licence.
-
-   La licence est payante et le SERVEUR la juge (`META.licence`, le verdict
-   de licence_core.droit, plus `core_version` et `core_latest`) : c'est lui
-   qui arrête le cockpit (`bloque`), et alors l'écran de licence le
-   remplace. La pilule ne fait que le dire, dans les mots du statut :
-   « Licence à renouveler » pendant le mois de grâce (`expiring`, la classe
-   `grace`), « Licence suspendue » quand la clé est expirée, révoquée ou
-   absente (`alerte`) — `lapsed`, qu'un marqueur peut encore porter, se lit
-   comme expirée ; sinon la version seule. Une suspension ne dit rien d'un
-   retard de version ni de la qualité des données. Sans statut et sans
-   version, elle ne s'affiche pas — une pilule qui dit « core ? »
-   n'apprend rien à personne. Elle ne se montre que dans le rail : le
-   bandeau de licence dit la grâce partout. Aucune couleur ici : les
-   classes de style.css, en jetons. */
+// Les statuts d'une licence qui n'ouvre plus le cockpit (`lapsed`, d'un ancien marqueur, vaut `expired`).
 const LICENCE_ARRET = new Set(['expired', 'lapsed', 'revoked', 'unknown']);
-// Rien ne s'arrête, mais la licence n'est plus « valide » : les mêmes mots dans la pilule, la puce et le statut.
+// Rien ne s'arrête, mais la licence n'est plus « valide » : les mêmes mots dans la puce et le statut.
 const ABONNEMENT_A_REGLER = { a_souscrire: 'Abonnement à souscrire', en_echec: 'Paiement à mettre à jour' };
 
 function corePlusRecent(installee, candidate) {
@@ -6975,58 +7327,6 @@ function corePlusRecent(installee, candidate) {
     if (a[i] !== b[i]) return b[i] > a[i];
   }
   return false;
-}
-
-function majPiluleLicence(zone) {
-  const conteneur = zone || document.querySelector('.cockpit-actions');
-  if (!conteneur) return;
-  const L = licenceDeMeta();
-  const st = statutLicence(L);
-  // Les mots seulement : l'arrêt, lui, vient de `bloque` (licenceBloquee, l'écran de licence).
-  const suspendue = L.bloque === true || LICENCE_ARRET.has(st);
-  const grace = !suspendue && st === 'expiring';
-  // L'abonnement à souscrire, ou son prélèvement en échec : la pilule le dit à qui le bandeau le dit
-  // (`etatAbonnementPour`), sans rien arrêter.
-  const C = (META && META.compte) || null;
-  const A = suspendue || grace ? null : abonnementDe(L);
-  const vu = etatAbonnementPour(A, !!(C && C.superadmin === true));
-  const rappel = ABONNEMENT_A_REGLER[vu] || '';
-  let p = conteneur.querySelector('.pilule-licence');
-  if (!suspendue && !grace && !rappel && !L.core_version) { p?.remove(); return; }
-  if (!p) {
-    p = document.createElement('span');
-    p.tabIndex = 0;
-    // Juste après la fraîcheur : la confiance dans les données, puis la
-    // confiance dans l'outil — dans cet ordre, avant les icônes et le compte.
-    const fraicheur = conteneur.querySelector('.pilule-fraicheur:not(.pilule-attente)');
-    if (fraicheur) fraicheur.insertAdjacentElement('afterend', p);
-    else conteneur.insertBefore(p, conteneur.firstChild);
-  }
-  p.className = 'pilule-licence' + (suspendue ? ' alerte' : (grace || rappel ? ' grace' : ''));
-  p.textContent = [L.core_version ? `Naolytics ${L.core_version}` : '',
-    suspendue ? 'Licence suspendue' : (grace ? 'Licence à renouveler' : rappel)].filter(Boolean).join(' · ');
-  const lignes = [L.core_version ? `Version ${L.core_version} installée` : 'Version installée inconnue'];
-  if (corePlusRecent(L.core_version, L.core_latest)) {
-    lignes.push(`Version ${L.core_latest} disponible`);
-  }
-  const fin = L.fin || L.expires;
-  if (suspendue) {
-    // La phrase du juge : pourquoi, depuis quand, ce qui s'arrête, et que les données restent accessibles.
-    lignes.push(phraseCapitale(L.message || 'Licence suspendue : le cockpit, l’accès de Claude et les calculs sont arrêtés'));
-  } else if (grace) {
-    // Les mots du juge : la clé d'un abonnement a pris fin sans se renouveler ; d'une autre licence, sa période.
-    const cle = !!abonnementDe(L);
-    lignes.push(`Licence à renouveler : ${cle ? 'la clé' : 'sa période'} a pris fin`
-      + `${fin ? ` le ${jourLicence(fin)}` : ''}${cle ? ' sans se renouveler' : ''}`);
-    lignes.push(`Le cockpit, l’accès de Claude et les calculs s’arrêtent${L.dernier_jour
-      ? ` après le ${jourLicence(L.dernier_jour)}` : ' à la fin du mois de grâce'}`);
-  } else if (st === 'ok' && A) {
-    // Ce que ce compte en lit : rien, tant que le bandeau ne lui dit rien.
-    if (vu) lignes.push(`${rappel || 'Licence valide'} : ${phraseAbonnement(vu === A.etat ? A : { etat: vu })}`);
-  } else if (st === 'ok') {
-    lignes.push(`Licence valide${fin ? ` jusqu’au ${jourLicence(fin)}` : ''}`);
-  }
-  p.title = lignes.join('\n');
 }
 
 /* Où en est l'abonnement, en une proposition (sans majuscule ni point) :
@@ -7050,21 +7350,40 @@ function phraseAbonnement(A) {
   return 'abonnement en cours';
 }
 
+/* Deux boutons de l'en-tête, rangés dans le menu du compte. Ils DÉMÉNAGENT,
+   ils ne se recopient pas : ce sont ceux d'origine, avec les identifiants et
+   les gestionnaires que l'init vient de leur poser. */
+const OUTILS_DU_MENU = [
+  ['#sql-console', 'console', 'Console SQL', 'Lancer vos requêtes de lecture et exporter le résultat'],
+  ['#pres-mode', 'projeter', 'Projeter', 'En plein écran pour vos réunions, un chiffre à la fois, avec son explication'],
+];
+
 function construireBarre() {
   const nav = $('#tabs');
   if (!nav || !nav.parentNode) return;
-  /* UNE SEULE BARRE. Les instances ont un <header> (marque + actions) PUIS
-     une <nav> : deux rangées pour ce qui tient sur une. La
-     marque monte en tête de la navigation, les boutons d'instance restés
-     dans l'en-tête rejoignent le menu, et l'en-tête disparaît. Rien n'est
-     recréé : tout est déplacé, donc tout garde ses branchements. */
+  /* UN SEUL MENU. Les instances ont un <header> (marque + actions) PUIS une
+     <nav> : la marque monte en tête du menu, les boutons d'instance restés
+     dans l'en-tête rejoignent le menu du compte, et l'en-tête disparaît.
+     Rien n'est recréé : tout est déplacé, donc tout garde ses branchements. */
   poserBarreProvisoire();
   montrerBarre();
   const entete = document.querySelector('header');
 
-  // La zone d'actions existe déjà (barre provisoire) : on la REPREND, on la
-  // vide de son attente, et on la remet en fin de barre — les portes ont été
-  // ajoutées entre-temps, elle doit rester au bout de la rangée.
+  // ── La recherche, sous la marque ──
+  const tete = nav.querySelector('.nav-tete');
+  if (tete && !tete.querySelector('.nav-chercher')) {
+    const chercher = document.createElement('button');
+    chercher.type = 'button';
+    chercher.className = 'nav-chercher';
+    chercher.innerHTML = `${svgChassis('chercher')}<span>Trouver un chiffre</span>`
+      + '<span class="raccourci-clavier" aria-hidden="true">⌘K</span>';
+    // Le menu d'une petite fenêtre se ferme d'abord : la recherche rendra le focus à son bouton.
+    chercher.onclick = () => { fermerMenu(); ouvrirRecherche(); };
+    tete.appendChild(chercher);
+  }
+
+  // La zone du bas existe déjà (barre provisoire) : on la REPREND, et on la
+  // vide de son attente.
   const zone = nav.querySelector('.cockpit-actions');
   zone.querySelector('.pilule-attente')?.remove();
 
@@ -7072,15 +7391,14 @@ function construireBarre() {
   const F = fraicheurDite();
   const pilule = document.createElement('span');
   pilule.tabIndex = 0;
-  // La page imprimée n'a pas de barre : la feuille d'impression porte la
+  // La page imprimée n'a pas de menu : la feuille d'impression porte la
   // marque de la démonstration sur le corps (`body.mode-demo`).
   const classes = document.body && document.body.classList;
   if (classes) classes[META.demo === true ? 'add' : 'remove']('mode-demo');
   if (F.demo) {
     /* LA DÉMONSTRATION prend la place de la fraîcheur : il n'y a pas de
        synchronisation à dater, il y a des chiffres inventés à signaler.
-       Même emplacement, même classe de base — la licence se pose juste
-       après, comme d'habitude. */
+       Même emplacement, même classe de base. */
     pilule.className = 'pilule-fraicheur pilule-demo';
     pilule.innerHTML = `<span class="point" aria-hidden="true"></span>
       <span>${escHtml(F.texte)}</span>
@@ -7096,13 +7414,10 @@ function construireBarre() {
   zone.appendChild(pilule);
   brancherBulle(pilule);
 
-  // ── La licence — le numéro de version, public ──
-  majPiluleLicence(zone);
-
-  // ── Le menu de compte — tout le reste ──
+  // ── Le compte — tout le reste ──
   /* Le bouton et son panneau se posent UNE fois ; leur contenu se
      reconstruit à la demande (remplirMenuCompte, majMenuCompte) : un nom
-     changé dans « Mon compte » se voit dans le menu sans recharger. */
+     changé dans « Mon compte » se voit sans recharger. */
   const compte = document.createElement('span');
   compte.className = 'compte a-pop';
   const bouton = document.createElement('button');
@@ -7111,54 +7426,24 @@ function construireBarre() {
   // Un panneau qui se déplie (aria-expanded), pas un `role="menu"` : il
   // porte du texte, des boutons et un segment, sans navigation aux flèches.
   bouton.setAttribute('aria-expanded', 'false');
-  bouton.setAttribute('aria-label', 'Compte et réglages');
   const menu = document.createElement('div');
   menu.className = 'menu-compte';
   compte.appendChild(bouton);
   compte.appendChild(menu);
-  // Dans le rail, le menu s'ouvre à droite — hors du rail —, calé sur le bas du bouton ; sous la barre du haut, dessous.
   bouton.onclick = (ev) => {
     ev.stopPropagation();
-    if (!compte.classList.contains('pop-ouvert')) poserBarreDuMenu(menu);
-    basculerPopover(compte, bouton, menu, () => (enRail()
-      ? { cote: 'droite', aligne: 'fin', ecart: ecartHorsDuRail(bouton, 12) } : { cote: 'bas', aligne: 'fin' }));
+    basculerPopover(compte, bouton, menu, { cote: 'haut', aligne: 'debut' });
   };
 
-  /* Les éléments DÉMÉNAGENT, ils ne se recopient pas : ce sont ceux
-     d'origine, avec les identifiants et les gestionnaires que l'init vient
-     de leur poser. Les recréer aurait dupliqué des identifiants et laissé
-     les vrais branchements dans le vide.
-
-     Deux d'entre eux restent DANS LA BARRE, en icônes : la console et la
-     projection sont des gestes fréquents, et une icône avec sa description
-     au survol coûte moins de place qu'un libellé sans rien perdre. Le
-     recalcul, lui, descend dans le menu — c'est un geste rare. */
-  const ICONES = {
-    '#sql-console': `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <ellipse cx="8" cy="3.6" rx="5.2" ry="2.1" stroke="currentColor" stroke-width="1.4"/>
-      <path d="M2.8 3.6v8.8c0 1.16 2.33 2.1 5.2 2.1s5.2-.94 5.2-2.1V3.6M2.8 8
-        c0 1.16 2.33 2.1 5.2 2.1s5.2-.94 5.2-2.1" stroke="currentColor"
-        stroke-width="1.4" stroke-linecap="round"/></svg>`,
-    '#pres-mode': `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="1.5" y="2.5" width="13" height="9" rx="1.4" stroke="currentColor"
-        stroke-width="1.4"/>
-      <path d="M8 11.5v2M5.5 13.5h5" stroke="currentColor" stroke-width="1.4"
-        stroke-linecap="round"/>
-      <path d="M6.6 5.6l3.2 1.9-3.2 1.9V5.6z" fill="currentColor"/></svg>`,
-  };
-  const DESCRIPTIONS = {
-    '#sql-console': '<b>Console SQL</b> : lancez vos requêtes de lecture et exportez le résultat.',
-    '#pres-mode': '<b>Projeter</b> : en plein écran pour vos réunions, un chiffre à la fois, avec son explication.',
-  };
-  for (const sel of ['#sql-console', '#pres-mode']) {
+  const outils = [];
+  for (const [sel, icone, libelle, titre] of OUTILS_DU_MENU) {
     const el = $(sel);
     if (!el) continue;
-    el.className = 'btn-icone';
-    el.innerHTML = ICONES[sel] + `<span class="bulle">${DESCRIPTIONS[sel]}</span>`;
-    el.removeAttribute('title');   // la bulle dessinée remplace l'infobulle native
-    el.setAttribute('aria-label', sel === '#sql-console' ? 'Console SQL' : 'Projeter');
-    brancherBulle(el);
-    zone.appendChild(el);
+    el.className = 'item';
+    el.textContent = libelle;
+    el.title = titre;
+    poserIconeMenu(el, icone);
+    outils.push(el);
   }
   /* « Tout recalculer » : le recalcul complet est réservé aux superadmins
      (POST /api/refresh répond 403 aux autres). Pour un autre compte, le
@@ -7181,7 +7466,7 @@ function construireBarre() {
   const boutons = [];
   if (entete) {
     entete.querySelectorAll('button').forEach((el) => {
-      if (el === recalc || el.closest('.menu-compte') || el.closest('.cockpit-actions')) return;
+      if (el === recalc || outils.includes(el) || el.closest('.menu-compte') || el.closest('.cockpit-actions')) return;
       const libelle = (el.textContent || '').trim();
       if (!libelle) return;
       el.className = 'item';
@@ -7190,42 +7475,33 @@ function construireBarre() {
     });
   }
   _menuCompte = { compte, bouton, menu,
-    deplaces: { recalc: recalcOuvert ? recalc : null, statut, boutons } };
+    deplaces: { recalc: recalcOuvert ? recalc : null, statut, outils, boutons } };
   remplirMenuCompte(_menuCompte);
-
   zone.appendChild(compte);
-
-  /* DANS la navigation, pas à côté. Inséré en frère, le bloc tombait sur sa
-     propre ligne sous le menu, et son popover s'ouvrait tronqué à gauche.
-     `#tabs` est le conteneur des entrées dans la coquille : la
-     zone y prend sa place au bout de la même rangée — appendChild la DÉPLACE
-     après les portes ajoutées entre-temps. */
+  // En fin de menu : appendChild la DÉPLACE après les entrées ajoutées entre-temps.
   nav.appendChild(zone);
 }
 
 /* ═══ LE MENU DU COMPTE — l'identité, l'apparence, les gestes ════════════
-   Un panneau en GROUPES séparés d'un filet, toujours dans cet ordre :
+   Son bouton, au bas du menu, porte l'avatar aux initiales et le nom. Il
+   ouvre un panneau en GROUPES séparés d'un filet, toujours dans cet ordre :
 
-   1. l'identité (`.qui`) : l'avatar aux initiales — du prénom et du nom,
-      sinon les deux premiers signes de l'email —, le nom affiché, l'email
-      dessous quand il en diffère, et deux ÉTIQUETTES (le libellé du profil,
-      sa clé au survol ; « superadmin ») : des faits, pas des boutons. Le
-      nom de la base n'y figure plus : il se lisait « ? » quand l'instance
-      ne nommait pas son schéma, et ressemblait à une aide ;
-   2. l'apparence, juste dessous, pleine largeur : le libellé, puis le
-      segment Auto · Clair · Sombre qui prend toute la ligne (il ne déborde
-      plus, quelle que soit la police ou la barre de défilement) ;
+   1. l'identité (`.qui`) : l'email quand il diffère du nom, et deux
+      ÉTIQUETTES (le libellé du profil, sa clé au survol ; « superadmin ») :
+      des faits, pas des boutons ;
+   2. l'apparence, pleine largeur : le libellé, puis le segment
+      Auto · Clair · Sombre qui prend toute la ligne ;
    3. les avertissements du profil (incohérences du badge, modules en
       erreur, cartes hors du profil) ;
-   4. « Mon compte » ;
-   5. « Trouver un chiffre », « Données » (qui fait évoluer la BI), les
-      outils de l'instance, la conformité, ses boutons déplacés ;
-   6. pour un superadmin, « Administration » : Comptes, Profils, MCP et
-      Licence (quand leur page existe), Journal — puis, sous son propre
-      filet, le geste « Tout recalculer » (une action, pas une page où
-      aller) ;
-   7. « Se déconnecter », TOUJOURS en dernier.
-   Chaque entrée est un enfant DIRECT du panneau (les tests de la barre et
+   4. « Mon compte », « Données » (qui fait évoluer la BI), les outils de
+      l'instance, la conformité, ses boutons déplacés ;
+   5. la console SQL et la projection ;
+   6. pour un superadmin, « Administration » — ses rubriques se choisissent
+      dans la page — et le geste « Tout recalculer » ;
+   7. « Se déconnecter », TOUJOURS la dernière entrée ;
+   8. pour un superadmin, une ligne de texte : le nom du logiciel et sa
+      version. Aucun autre compte ne lit ce nom, nulle part.
+   Chaque entrée est un enfant DIRECT du panneau (les tests du menu et
    du recalcul les lisent ainsi). */
 let _menuCompte = null;
 
@@ -7247,9 +7523,6 @@ const ICONES_MENU = {
   cle: '<circle cx="5.5" cy="8" r="3"/><path d="M8.5 8h5.5M12 8v2.5M14 8v1.8"/>',
   invitation: '<path d="M2 3.8h12v8.4H2z"/><path d="M2.4 4.2L8 8.8l5.6-4.6"/>',
   ecran: '<rect x="1.8" y="2.6" width="12.4" height="8.4" rx="1.4"/><path d="M5.6 14h4.8M8 11v3"/>',
-  soleil: '<circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8H3M13 8h1.4M3.5 3.5l1 1M11.5 11.5l1 '
-    + '1M3.5 12.5l1-1M11.5 4.5l1-1"/>',
-  lune: '<path d="M13.4 9.6A5.6 5.6 0 0 1 6.4 2.6a5.6 5.6 0 1 0 7 7z"/>',
   console: '<ellipse cx="8" cy="3.6" rx="5.2" ry="2.1"/><path d="M2.8 3.6v8.8c0 1.16 2.33 2.1 5.2 2.1s5.2-.94 '
     + '5.2-2.1V3.6M2.8 8c0 1.16 2.33 2.1 5.2 2.1s5.2-.94 5.2-2.1"/>',
   projeter: '<rect x="1.5" y="2.5" width="13" height="9" rx="1.4"/><path d="M8 11.5v2M5.5 13.5h5M6.6 5.6l3.2 1.9-3.2 '
@@ -7296,87 +7569,38 @@ function nomAfficheCompte(C) {
   return nom || String(C.email || '');
 }
 
-// L'en-tête du menu : qui est là, et à quel titre — rien que du texte échappé.
+// L'en-tête du menu : son adresse et à quel titre il est là (le nom se lit sur le bouton). Rien que du texte échappé.
 function htmlQuiMenu(C, R) {
   if (C) {
-    const nom = nomAfficheCompte(C);
     const email = String(C.email || '');
     const label = String(C.profil_label || C.profil || '');
-    return `<div class="qui">
-      <span class="avatar-compte" aria-hidden="true">${escHtml(initialesCompte(C))}</span>
-      <div class="qui-texte"><b>${escHtml(nom)}</b>${email && email !== nom
-    ? `<span class="qui-email">${escHtml(email)}</span>` : ''}</div>
+    return `<div class="qui">${email && email !== nomAfficheCompte(C)
+      ? `<span class="qui-email">${escHtml(email)}</span>` : ''}
       <div class="etiquettes">${label ? `<span class="etq" title="${escHtml(String(C.profil || ''))}">${
-    escHtml(label)}</span>` : ''}${C.superadmin ? '<span class="etq etq-admin">superadmin</span>' : ''}</div>
+  escHtml(label)}</span>` : ''}${C.superadmin ? '<span class="etq etq-admin">superadmin</span>' : ''}</div>
     </div>`;
   }
   // Sans compte (la suite du core seule) : le badge de l'instance, qui n'identifie personne.
-  const identite = String(R.identite || '');
-  return `<div class="qui">
-      <span class="avatar-compte" aria-hidden="true">${escHtml(initialesCompte(null, identite))}</span>
-      <div class="qui-texte"><b>${escHtml(identite)}</b>${R.badge
-    ? `<span class="qui-email">${escHtml(`Utilisateur de la base : ${R.badge}`)}</span>` : ''}</div>
-    </div>`;
+  return `<div class="qui">${R.badge
+    ? `<span class="qui-email">${escHtml(`Utilisateur de la base : ${R.badge}`)}</span>` : ''}</div>`;
 }
 
-/* Une entrée du menu : un pictogramme, un libellé, un geste — qui ferme le
-   menu d'abord. `apres` : du HTML du châssis posé après le libellé (le
-   raccourci ⌘K). */
-function itemMenu(classes, icone, libelle, titre, geste, apres) {
+// Une entrée du menu : un pictogramme, un libellé, un geste — qui ferme le menu d'abord.
+function itemMenu(classes, icone, libelle, titre, geste) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = classes ? `item ${classes}` : 'item';
-  b.innerHTML = `${svgMenu(icone)}${escHtml(libelle)}${apres || ''}`;
+  b.innerHTML = `${svgMenu(icone)}${escHtml(libelle)}`;
   if (titre) b.title = titre;
   b.onclick = () => { fermerPopovers(); geste(); };
   return b;
 }
 
-/* LA BARRE, DANS LE MENU D'UN TÉLÉPHONE — sous 760 px, la barre
-   du haut ne garde que le compte à droite de ses entrées : la fraîcheur
-   et les icônes de la barre (la console, la projection) s'en retirent et
-   se lisent ici, sous l'identité et l'apparence — à droite des portes, ils
-   ne laissaient à la rangée qu'une pastille et demie. Les mêmes gestes :
-   un bouton du menu rejoue celui de la barre. La feuille ne montre ce bloc
-   que là où elle les retire ; il se refait à chaque ouverture du menu (la
-   fraîcheur avance). */
-const ICONES_BARRE_MENU = [['#sql-console', 'console', 'Console SQL'], ['#pres-mode', 'projeter', 'Projeter']];
-
-function blocBarreDuMenu() {
-  const zone = typeof document !== 'undefined' ? document.querySelector('#tabs .cockpit-actions') : null;
-  if (!zone || !META) return null;
-  const bloc = document.createElement('div');
-  bloc.className = 'menu-barre';
-  if (zone.querySelector('.pilule-fraicheur:not(.pilule-attente)')) {
-    const F = fraicheurDite();
-    const ligne = document.createElement('div');
-    ligne.className = `menu-fraicheur${F.alerte ? ' alerte' : ''}${F.demo ? ' demo' : ''}`;
-    ligne.innerHTML = `<span class="ic" aria-hidden="true">${F.demo ? '<span class="point"></span>' : SVG_FRAICHEUR}</span>`
-      + `<span class="menu-fraicheur-texte"><strong>${escHtml(F.texte)}</strong><small>${F.bulle}</small></span>`;
-    bloc.appendChild(ligne);
-  }
-  for (const [sel, icone, libelle] of ICONES_BARRE_MENU) {
-    if (!zone.querySelector(sel)) continue;
-    bloc.appendChild(itemMenu('', icone, libelle, '', () => {
-      const original = document.querySelector(sel);
-      if (original && typeof original.click === 'function') original.click();
-      else if (original && typeof original.onclick === 'function') original.onclick({ preventDefault() {}, stopPropagation() {} });
-    }));
-  }
-  return bloc.children.length ? bloc : null;
-}
-
-// Pose (ou refait) le bloc dans le menu : juste après l'apparence, sinon l'identité.
-function poserBarreDuMenu(menu) {
-  if (!menu || typeof menu.querySelector !== 'function') return;
-  const ancien = menu.querySelector('.menu-barre');
-  if (ancien) ancien.remove();
-  const bloc = blocBarreDuMenu();
-  if (!bloc) return;
-  const apres = menu.querySelector('.apparence') || menu.querySelector('.qui');
-  if (apres && apres.parentNode === menu && typeof apres.insertAdjacentElement === 'function') {
-    apres.insertAdjacentElement('afterend', bloc);
-  } else menu.insertBefore(bloc, menu.firstChild);
+// Le nom du logiciel et sa version : un superadmin les lit au bas du menu, et personne d'autre.
+function versionDuMenu() {
+  const { core_version: installee, core_latest: publiee } = licenceDeMeta();
+  if (!installee) return '';
+  return `Naolytics ${installee}${corePlusRecent(installee, publiee) ? ` · ${publiee} disponible` : ''}`;
 }
 
 /* Le contenu du menu, depuis META — rejouable : `majMenuCompte()` le refait
@@ -7391,7 +7615,10 @@ function remplirMenuCompte(M) {
   /* Ce que le profil ne voit pas se COMPTE, il ne se nomme pas : une carte
      masquée n'a pas à trahir son titre. */
   const V = META.visibilite || {};
-  bouton.textContent = initialesCompte(C, R.identite);
+  const nom = C ? nomAfficheCompte(C) : String(R.identite || '');
+  bouton.innerHTML = `<span class="avatar-compte" aria-hidden="true">${escHtml(initialesCompte(C, R.identite))}</span>`
+    + `<span class="btn-compte-nom">${escHtml(nom)}</span>${svgChassis('points')}`;
+  bouton.setAttribute('aria-label', nom ? `Votre compte : ${nom}` : 'Votre compte');
   for (const c of Array.from(menu.children || [])) {
     if (c && typeof c.remove === 'function') c.remove();
   }
@@ -7420,23 +7647,16 @@ function remplirMenuCompte(M) {
       menu.insertBefore(bloc, menu.firstChild);
     }
   }
-  // ── La barre d'un téléphone : la fraîcheur, les icônes (blocBarreDuMenu).
-  poserBarreDuMenu(menu);
   const filet = () => menu.appendChild(document.createElement('hr'));
 
-  // ── Mon compte : son nom, son mot de passe, ses sessions, ses clés, Claude.
+  // ── Mon compte, les données, les outils, la conformité, les boutons de l'instance.
+  filet();
   if (C) {
-    filet();
     menu.appendChild(itemMenu('mon-compte', 'compte', 'Mon compte',
       'Votre nom, votre mot de passe, vos sessions, vos clés d’API et vos connexions Claude',
       ouvrirMonCompte));
   }
-
-  // ── Trouver, les outils, la conformité, les boutons de l'instance.
-  filet();
-  menu.appendChild(itemMenu('', 'chercher', 'Trouver un chiffre', '', () => ouvrirRecherche(),
-    '<span class="raccourci">⌘K</span>'));
-  // Un onglet de l'instance porte déjà cette clé : la page s'ouvre d'ici, au lieu de la barre.
+  // Un onglet de l'instance porte déjà cette clé : la page s'ouvre d'ici, au lieu du menu des pages.
   if (demandesServies() && !vueActive('demandes')) {
     menu.appendChild(itemMenu('menu-demandes', 'message', 'Demandes', '', () => ouvrirDemande(0)));
   }
@@ -7475,57 +7695,37 @@ function remplirMenuCompte(M) {
     () => ouvrirConformite()));
   }
   for (const el of (deplaces && deplaces.boutons) || []) menu.appendChild(el);
+  if (deplaces && deplaces.outils && deplaces.outils.length) {
+    filet();
+    for (const el of deplaces.outils) menu.appendChild(el);
+  }
 
-  /* ── L'ADMINISTRATION — un superadmin seulement : les comptes, les
-     profils, le MCP, la licence et les invitations quand leur page existe (leur fonction de
-     rendu est chargée), le journal, puis le recalcul complet. Chaque route
-     refuse elle-même un autre compte (403) : le menu ne fait que ne pas
-     proposer. */
+  /* ── L'ADMINISTRATION — un superadmin seulement : une entrée, puis le
+     recalcul complet. Chaque route refuse elle-même un autre compte (403) :
+     le menu ne fait que ne pas proposer. */
   if (C && C.superadmin) {
     filet();
-    const titre = document.createElement('div');
-    titre.className = 'menu-titre';
-    titre.textContent = 'Administration';
-    menu.appendChild(titre);
-    menu.appendChild(itemMenu('comptes-admin', 'comptes', 'Comptes',
-      'Inviter une personne, changer ses droits, fermer un compte, voir qui a consulté quoi',
+    menu.appendChild(itemMenu('menu-admin', 'profils', 'Administration',
+      'Les comptes, les profils, les groupes, l’accès de Claude, la licence, les invitations, le journal',
       () => ouvrirAdministration('comptes')));
-    if (typeof rendreAdminProfils === 'function') {
-      menu.appendChild(itemMenu('admin-profils', 'profils', 'Profils',
-        'Ce que chaque profil a le droit de voir', () => ouvrirAdministration('profils')));
-    }
-    if (typeof rendreAdminGroupes === 'function') {
-      menu.appendChild(itemMenu('admin-groupes', 'comptes', 'Groupes',
-        'Les groupes de l’entreprise, et le responsable qui décide des règles de chacun',
-        () => ouvrirAdministration('groupes')));
-    }
-    if (typeof rendreAdminMcp === 'function') {
-      menu.appendChild(itemMenu('admin-mcp', 'mcp', 'MCP',
-        'Ouvrir ou fermer l’accès de Claude, choisir ses outils, voir les connexions', () => ouvrirAdministration('mcp')));
-    }
-    if (typeof rendreAdminLicence === 'function') {
-      menu.appendChild(itemMenu('admin-licence', 'cle', 'Licence',
-        'Votre licence : sa période, son dernier jour, sa clé', () => ouvrirAdministration('licence')));
-    }
-    if (typeof rendreAdminInvitations === 'function') {
-      menu.appendChild(itemMenu('admin-invitations', 'invitation', 'Invitations',
-        'Inviter des dirigeants à installer Naolytics, et suivre vos invitations',
-        () => ouvrirAdministration('invitations')));
-    }
-    menu.appendChild(itemMenu('admin-journal-menu', 'journal', 'Journal', 'Le journal des accès : qui a vu quoi',
-      () => ouvrirAdministration('journal')));
     if (deplaces && deplaces.recalc) {
-      filet();
       menu.appendChild(deplaces.recalc);
       if (deplaces.statut) menu.appendChild(deplaces.statut);
     }
   }
 
-  /* Avec un compte : se déconnecter — en dernier. Un badge de `.env` ne se
-     ferme pas, il se retire. */
+  /* Avec un compte : se déconnecter — la dernière entrée. Un badge de `.env`
+     ne se ferme pas, il se retire. */
   if (C) {
     filet();
     menu.appendChild(itemMenu('deconnexion', 'sortie', 'Se déconnecter', '', () => seDeconnecter()));
+  }
+  const version = C && C.superadmin ? versionDuMenu() : '';
+  if (version) {
+    const ligne = document.createElement('p');
+    ligne.className = 'menu-version';
+    ligne.textContent = version;
+    menu.appendChild(ligne);
   }
 }
 
@@ -7545,7 +7745,7 @@ function majMenuCompte() {
 function poserSurtitres(racine, tab) {
   racine.querySelectorAll('.card').forEach((carte) => {
     if (carte.querySelector('.surtitre')) return;
-    const cle = carte.querySelector('[data-refresh]')?.dataset.refresh;
+    const cle = carte.getAttribute('data-cle');
     const k = cle && META.kpis.find((x) => x.key === cle);
     /* La SECTION, et rien d'autre. Retomber sur le sous-onglet répétait un
        libellé déjà affiché dans sa propre barre juste au-dessus — le
@@ -7569,7 +7769,7 @@ function poserSurtitres(racine, tab) {
 }
 
 /* LES DOMAINES, en pied du cap. Le premier écran doit répondre « où en
-   est-on ? » puis dire où aller — sans obliger à relire la barre. Chaque
+   est-on ? » puis dire où aller — sans obliger à relire le menu. Chaque
    domaine porte SA QUESTION, pas son numéro. */
 function poserDomaines(board) {
   if (board.querySelector('.domaines')) return;
@@ -7657,10 +7857,29 @@ function placerAregarder(board, bloc) {
    navigation ne remplace alors la frappe directe. Indexe titres,
    définitions, sections et sous-onglets ; Entrée ouvre la carte dans sa
    fenêtre, sans faire perdre sa place. Les KPI en SQL s'y trouvent aussi,
-   marqués, avec leur auteur — et par le mot « sql ». Tout ce qui s'affiche
+   marqués, avec leur auteur — et par le mot « sql » —, et les règles que le
+   lecteur a le droit de lire, après les chiffres. Tout ce qui s'affiche
    s'échappe. */
 let _indexRech = null;
+let _reglesRech = [];
 let _selRech = 0;
+
+/* Les règles, lues à chaque ouverture (`/api/doctrine`, déjà filtrée au
+   profil du lecteur) : celles d'avant servent en attendant. Un échec se tait :
+   la recherche garde les chiffres. */
+async function lireReglesRecherche() {
+  if (!vueActive('doctrine') || typeof lireDoctrine !== 'function' || typeof voirDansLeCerveau !== 'function') return;
+  let r;
+  try { r = await jfetch('/api/doctrine', { method: 'GET' }); } catch (_e) { return; }
+  if (!r || !r.ok) return;
+  const label = (VUES_RESERVEES.find((v) => v.cle === 'doctrine') || {}).label;
+  _reglesRech = lireDoctrine(r.data).vivante.entrees.filter((e) => e.titre).map((e) => ({
+    regle: e.id, nom: e.titre, titre: e.titre.toLowerCase(), texte: `${e.titre} ${e.texte}`.toLowerCase(), ou: label }));
+  // Un mot tapé avant la réponse : ses résultats se refont, tant que le lecteur n'en a pas choisi un.
+  const ov = $('#rech-overlay');
+  const input = ov && ov.style.display === 'flex' ? ov.querySelector('#rech-input') : null;
+  if (input && input.value.trim() && !_selRech) rendreResultats(input.value);
+}
 
 function indexRecherche() {
   if (!_indexRech) {
@@ -7697,37 +7916,38 @@ function indexRecherche() {
   return _indexRech;
 }
 
-function phraseRecherche() {
-  return `Chercher parmi les ${(Array.isArray(META.kpis) ? META.kpis.length : 0) + kpisSql().length} chiffres…`;
-}
+function phraseRecherche() { return vueActive('doctrine') ? 'Un chiffre, une règle' : 'Un chiffre'; }
 
 function rendreResultats(q) {
   const res = $('#rech-res');
   _selRech = 0;
   const query = (q || '').trim().toLowerCase();
   if (!query) {
-    res.innerHTML = `<div class="rech-vide">Tapez ce que vous cherchez : un titre,
-      un mot de la définition, une page.</div>`;
+    res.innerHTML = '<div class="rech-vide">Tapez un mot.</div>';
     return;
   }
   const scores = [];
-  for (const e of indexRecherche()) {
+  for (const e of indexRecherche().concat(_reglesRech)) {
     let sc = 0;
     if (e.titre.startsWith(query)) sc = 3;
     else if (e.titre.includes(query)) sc = 2;
     else if (e.texte.includes(query)) sc = 1;
     if (sc) scores.push([sc, e]);
   }
-  scores.sort((a, b) => b[0] - a[0] || a[1].titre.localeCompare(b[1].titre));
+  scores.sort((a, b) => b[0] - a[0] || !!a[1].regle - !!b[1].regle || a[1].titre.localeCompare(b[1].titre));
   const top = scores.slice(0, 12);
   res.innerHTML = top.length
     ? top.map(([, e], i) => `<button type="button" class="${i === 0 ? 'actif' : ''}"
-        data-cle="${escHtml(e.k.key)}"><span>${escHtml(e.nom || e.k.key)}</span>${e.sql ? badgeSql(e.k) : ''}
+        ${e.regle ? `data-regle="${e.regle}"` : `data-cle="${escHtml(e.k.key)}"`}><span>${
+  escHtml(e.nom || e.k.key)}</span>${e.sql ? badgeSql(e.k) : ''}
         <span class="rech-ou">${escHtml(e.ou)}</span></button>`).join('')
     : `<div class="rech-vide">Aucun chiffre ne correspond. Demandez-le à votre IA.${demandesServies()
       ? '<p><button type="button" class="vue-btn petit second" data-demande-neuve>Faire une demande</button></p>' : ''}</div>`;
   res.querySelectorAll('[data-cle]').forEach((b) => {
     b.onclick = () => { fermerRecherche(); ouvrirKpi(b.dataset.cle); };
+  });
+  res.querySelectorAll('[data-regle]').forEach((b) => {
+    b.onclick = () => { fermerRecherche(); voirDansLeCerveau(Number(b.getAttribute('data-regle'))); };
   });
   const demande = res.querySelector('[data-demande-neuve]');
   if (demande) {
@@ -7742,8 +7962,8 @@ function construireRecherche() {
   const ov = document.createElement('div');
   ov.id = 'rech-overlay';
   ov.innerHTML = `<div class="rech-boite" role="dialog" aria-label="Trouver un chiffre">
-      <input type="search" id="rech-input" autocomplete="off"
-        placeholder="${escHtml(phraseRecherche())}">
+      <label class="rech-champ">${svgChassis('chercher')}<input type="search" id="rech-input" autocomplete="off"
+        aria-label="Trouver un chiffre" placeholder="${escHtml(phraseRecherche())}"></label>
       <div class="rech-res" id="rech-res"></div>
       <div class="rech-pied">↑↓ naviguer · Entrée ouvrir · Échap fermer</div>
     </div>`;
@@ -7765,15 +7985,17 @@ function construireRecherche() {
 }
 
 /* ⌘K rend le focus du clavier à ce qui l'avait avant elle — fermée par
-   Échap, par le voile, ou par le choix d'un résultat : la carte dépliée qui
+   Échap, par le voile, ou par le choix d'un résultat : le panneau qui
    s'ouvre alors retient cet élément (entrerDansFenetreKpi), pas le champ de
    recherche caché, sur lequel le focus ne revient pas (il retombait sur la
-   page à la fermeture de la carte). */
+   page à la fermeture du panneau). */
 let _focusAvantRecherche = null;
 
 function ouvrirRecherche() {
   // ⌘K se tait sous l'écran de licence : la recherche s'ouvrirait AU-DESSUS de lui (z-index 140 contre 130).
   if (!META || licenceBloquee()) return;
+  // Le menu ouvert d'une petite fenêtre garde le focus : fermé d'abord, il le laisse au champ.
+  fermerMenu();
   const ov = $('#rech-overlay') || construireRecherche();
   if (ov.style.display !== 'flex') {
     const actif = document.activeElement;
@@ -7783,17 +8005,16 @@ function ouvrirRecherche() {
   ov.style.display = 'flex';
   const input = ov.querySelector('#rech-input');
   input.value = '';
-  // Le compte suit les KPI en SQL, qui vont et viennent sans rechargement.
-  input.placeholder = phraseRecherche();
   rendreResultats('');
   input.focus();
+  lireReglesRecherche();
 }
 function fermerRecherche() {
   const ov = $('#rech-overlay');
   if (!ov) return;
   ov.style.display = 'none';
   // Gardé après la fermeture : si le focus ne peut y revenir (un élément
-  // caché entre-temps), la carte dépliée ouverte d'un résultat le relit.
+  // caché entre-temps), le panneau ouvert d'un résultat le relit.
   const avant = _focusAvantRecherche;
   const actif = document.activeElement;
   if (!actif || typeof ov.contains !== 'function' || !ov.contains(actif)) return;
@@ -7906,54 +8127,19 @@ function signalerAregarder(cle, html) {
   bloc.appendChild(ligne);
 }
 
-/* Le DELTA appartient à la ligne du haut, pas au corps : le renderer le
-   pose à côté du chiffre (c'est sa place dans le mécanisme), et il se lit à
-   droite du libellé. On le DÉPLACE après rendu — le renderer n'a pas
-   à connaître la mise en page. */
-function remonterDelta(racine) {
-  racine.querySelectorAll('.card').forEach((carte) => {
-    const hote = carte.querySelector('.ck-delta-hote');
-    const delta = carte.querySelector('[id^="body-"] .delta');
-    if (hote && delta && !hote.querySelector('.delta')) hote.appendChild(delta);
-  });
-  if (racine.classList && racine.classList.contains('card')) {
-    const hote = racine.querySelector('.ck-delta-hote');
-    const delta = racine.querySelector('[id^="body-"] .delta');
-    if (hote && delta && !hote.querySelector('.delta')) hote.appendChild(delta);
-  }
-}
-
-/* « Copier le chiffre » — la période part AVEC lui.
+/* « Copier », dans le panneau — la période part AVEC le chiffre.
    « Un chiffre sans sa période est un bug » ne tient que si la période le
    suit quand il QUITTE l'outil : collé seul dans une diapositive, un montant
    perdrait sa fenêtre, sa méthode et sa date de calcul. */
-async function copierChiffre(cle, bouton, secours) {
+async function copierChiffre(cle, bouton, montre) {
   const k = kpiParCle(cle);
   if (!k) return;
-  /* `secours` : la carte dépliée, qui dit ce qu'ELLE montre — son chiffre,
-     sa période, la ligne de son calcul. La carte de la grille peut montrer
-     autre chose (une autre période, un échec, une valeur plus ancienne) :
-     elle ne s'en mêle plus. Sans `secours`, la carte de la grille. */
-  let val = '';
-  let sous = '';
-  let meta = '';
-  let periode = null;
-  if (secours) {
-    val = texteKpi(secours.val);
-    sous = texteKpi(secours.sous);
-    meta = texteKpi(secours.meta);
-    periode = secours.periode || null;
-  } else {
-    const carte = document.getElementById('body-' + cle);
-    const hote = carte && carte.closest('.card');
-    val = hote?.querySelector('.big')?.textContent.trim() || '';
-    sous = hote?.querySelector('.subtitle')?.textContent.trim() || '';
-    meta = document.getElementById('meta-' + cle)?.textContent.trim() || '';
-    // La période choisie, quand la carte la suit (rendreSurPeriode la note
-    // sur son corps) : elle part avec le chiffre.
-    const surCarte = carte && carte.dataset && carte.dataset.periode;
-    if (surCarte) periode = { debut: surCarte.split(':')[0], fin: surCarte.split(':')[1] };
-  }
+  /* `montre` : ce que le PANNEAU montre — son chiffre, sa période, la date de
+     son calcul. La carte de la grille peut montrer autre chose (une autre
+     période, un échec, une valeur plus ancienne) : elle ne s'en mêle pas. */
+  const M = montre || {};
+  const [val, sous, meta] = [texteKpi(M.val), texteKpi(M.sous), texteKpi(M.meta)];
+  const periode = M.periode || null;
   const sql = estKpiSql(k);
   const texte = [
     ((sql ? titreSql(k) : k.title) + (val ? ' — ' + val : '')).trim(),
@@ -7974,40 +8160,13 @@ async function copierChiffre(cle, bouton, secours) {
   };
   try {
     await navigator.clipboard.writeText(texte);
-    dire('Copié — avec sa période');
+    dire('Copié');
   } catch (_e) {
     /* Le presse-papier peut être refusé (page non sécurisée, permission
        manquante) : on ne fait pas semblant d'avoir copié. */
     dire('La copie n’a pas marché');
   }
 }
-
-/* Le pavé descend en pied et se replie. Appelé après chaque rendu d'onglet
-   — les cartes sont reconstruites à chaque navigation. */
-function plierMethodes(racine) {
-  racine.querySelectorAll('.card > .desc').forEach((desc) => {
-    if (desc.dataset.pliee || !desc.textContent.trim()) return;
-    desc.dataset.pliee = '1';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'desc-bascule';
-    btn.textContent = 'lire la méthode';
-    btn.onclick = () => {
-      const ouverte = desc.classList.toggle('depliee');
-      btn.textContent = ouverte ? 'replier' : 'lire la méthode';
-    };
-    /* En PIED, devant la ligne de confiance : le châssis place la
-       description juste sous le titre, ce qui mettait le bouton entre le
-       titre et le chiffre — pile là où l'œil cherche la valeur. */
-    const carte = desc.closest('.card');
-    const pied = carte && carte.querySelector('.meta-line');
-    if (pied) { pied.before(desc); pied.before(btn); }
-    else if (carte) { carte.append(desc, btn); }
-    else desc.after(btn);
-  });
-}
-
-/* ==================== Dialog « Comprendre ce KPI » ======================== */
 
 function buildInfoDialog() {
   const ov = document.createElement('div');
@@ -8027,36 +8186,6 @@ function buildInfoDialog() {
     if (e.key === 'Escape') ov.style.display = 'none';
   });
   return ov;
-}
-
-async function openInfo(key) {
-  const k = META.kpis.find((x) => x.key === key);
-  let ov = $('#info-overlay');
-  if (!ov) ov = buildInfoDialog();
-  $('#info-title').textContent = k ? k.title : key;
-  $('#info-body').innerHTML = '<div class="loading">chargement…</div>';
-  ov.style.display = 'flex';
-  let exp;
-  try {
-    exp = await jget(`/api/explication/${key}`);
-  } catch (e) {
-    $('#info-body').innerHTML = `<div class="error">${escHtml(e && e.erreur ? phraseCapitale(e.erreur)
-      : SERVEUR_MUET)}</div>`;
-    return;
-  }
-  $('#info-body').innerHTML = `
-    <div class="info-section">
-      <h4>💡 Comment ça marche</h4>
-      <p>${escHtml(exp.theorie)}</p>
-    </div>
-    <div class="info-section">
-      <h4>📊 Ce que disent les chiffres</h4>
-      <p>${escHtml(exp.interpretation)}</p>
-      <p class="info-date">${exp.date ? `Texte écrit le ${escHtml(dateCompte(exp.date))} d’après les chiffres de ce jour-là.`
-    : 'Ce texte n’est pas daté.'} Le graphique, lui, reste à jour.</p>
-    </div>
-    ${k && k.description ? `<details class="info-tech"><summary>Note méthodologique (avancé)</summary>
-      <p>${escHtml(k.description)}</p></details>` : ''}`;
 }
 
 /* ========================= Mode présentation ============================== */
@@ -8117,11 +8246,11 @@ function openPresentation() {
   let ov = $('#pres-overlay');
   if (!ov) ov = buildPresOverlay();
   // La période part avec les chiffres projetés, quand une carte la suit —
-  // déclarée au registre, ou seulement par sa charge : le plateau porte
-  // alors la barre (periodeAssurerBarre), et la présentation ne découpe
-  // jamais en silence.
+  // déclarée au registre, ou seulement par sa charge : la page porte alors
+  // le bouton (periodeAssurerBarre), et la présentation ne découpe jamais
+  // en silence.
   presState.avecPeriode = periodeUtile(presState.slides.flatMap((sl) => sl.kpis))
-    || !!document.querySelector('#board .periode-barre');
+    || !!periodeDuPlateau();
   presContexte();
   // Le nom de la période suit un changement fait pendant la projection.
   periodeAbonner($('#pres-context'), presContexte);
@@ -8202,7 +8331,7 @@ async function showSlide(i) {
     const el = $(`#pres-body-${k.key}`);
     if (!el) return;
     if (res.refus) { el.innerHTML = `<div class="error">${escHtml(res.refus)}</div>`; return; }
-    if (res.error) { el.innerHTML = calculRateHtml(res.error); return; }
+    if (res.error) { el.innerHTML = calculRateHtml(res.error, 'projection'); return; }
     const d = res.data;
     // Une carte périodique se juge sur la période choisie, pas sur sa valeur canonique.
     if (d?.error && d.periode !== 'serveur' && !periodeAttendueServeur(k, d)) {
@@ -8436,7 +8565,7 @@ function downloadSqlCsv() {
 }
 
 /* ==================== Les comptes — Mon compte, l'administration ==========
-   Deux PAGES du châssis, hors de la barre, que le menu du compte
+   Deux PAGES du châssis, hors du menu des pages, que le menu du compte
    ouvre : « Mon compte » pour tout compte (#compte), « Administration »
    pour un superadmin (#admin/<onglet>) — des pages, pas des fenêtres du
    dialogue d'information. Le front ne décide rien : il montre ce que
@@ -8711,7 +8840,7 @@ function brancherCopie(bouton, valeur, etat) {
 /* ═══════════════════════════════════════════════════════════════════════
    « MON COMPTE » — la page de chaque compte
 
-   Une PAGE du châssis (`#compte`), hors de la barre : le menu du compte
+   Une PAGE du châssis (`#compte`), hors du menu des pages : le menu du compte
    l'ouvre (« Mon compte » ; `ouvrirMesJetons()` y mène aussi). Tout ce
    qu'un compte règle pour lui-même, au même endroit :
 
@@ -9316,6 +9445,7 @@ function ouvrirPageReservee(cle, sous) {
   }
   const board = $('#board');
   if (!pageDuMenuServie(cle) || typeof RENDUS_VUES[cle] !== 'function' || !board) return;
+  fermerFenetreKpi(false);
   currentTab = cle;
   if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
   const ov = document.querySelector('#info-overlay');
@@ -9333,7 +9463,7 @@ function ouvrirPageReservee(cle, sous) {
 /* ═══════════════════════════════════════════════════════════════════════
    L'ADMINISTRATION — la coquille
 
-   Une PAGE du châssis (`#admin`), hors de la barre, servie aux seuls
+   Une PAGE du châssis (`#admin`), hors du menu des pages, servie aux seuls
    superadmins (`vues.admin`) ; chaque route qu'elle appelle refuse
    elle-même un autre compte (403). Un SEGMENT d'onglets (role="tablist",
    flèches, Origine, Fin) ; l'onglet ouvert vit dans le hash
@@ -10835,7 +10965,7 @@ function brancherAdminMcp(body, page, d) {
    · « Enregistrer la clé » — la clé que Naolytics remet, collée : POST
      /api/licence, sans ses blancs, le même geste que l'écran d'arrêt
      (poserCleLicence) ; le refus du serveur tel quel.
-   Le verdict qu'un geste rend corrige META, la pilule et le bandeau ; un
+   Le verdict qu'un geste rend corrige META et le bandeau ; un
    verdict qui bloque pose l'écran de licence : la reprise passe par
    Naolytics.
 
@@ -10962,9 +11092,9 @@ function cleLicenceHtml() {
         <span class="form-msg licence-msg" data-msg="cle"></span></div></form>`);
 }
 
-/* Le verdict qu'un geste rend : META le prend (sous les clés que lisent la
-   pilule et l'écran de la licence), la pilule et le bandeau suivent. Un verdict qui
-   bloque pose l'écran de licence. */
+/* Le verdict qu'un geste rend : META le prend (sous les clés que lit
+   l'écran de la licence), le bandeau suit. Un verdict qui bloque pose
+   l'écran de licence. */
 function prendreVerdictLicence(v) {
   if (!v || typeof v !== 'object') return;
   if (v.bloque === true) { signalerLicenceBloquee(v); return; }
@@ -10976,7 +11106,7 @@ function prendreVerdictLicence(v) {
     if (v.fin) neuf.expires = v.fin;
     META.licence = neuf;
   }
-  try { majPiluleLicence(); majBandeauLicence(); } catch (_e) { /* la pilule et le bandeau ne sont pas vitaux */ }
+  try { majBandeauLicence(); } catch (_e) { /* le bandeau n'est pas vital */ }
 }
 
 async function rendreAdminLicence(body, page, suite) {
@@ -11139,8 +11269,7 @@ function brancherAdminLicence(body, page, v) {
    un essai gratuit, sans carte — sa durée et le prix viennent de l'éditeur
    (la clé, puis GET /api/licence/abonnement), jamais d'ici. RIEN NE SE
    BLOQUE : l'essai terminé, le cockpit propose l'abonnement — le bandeau,
-   la pilule, cette section d'Administration › Licence — et continue de
-   servir. Ce que la
+   cette section d'Administration › Licence — et continue de servir. Ce que la
    section dit d'abord vient du verdict de la licence (`abonnement`, que le
    juge lit dans la clé : l'essai, s'il est terminé, l'abonnement en cours,
    un prélèvement en échec), sans rien demander à personne. Le reste ne se
@@ -11643,7 +11772,7 @@ function brancherInvitations(body, page, rendu) {
 /* ═══ La carte des invitations — au premier tableau en ligne ════════════
    Quand le premier tableau devient officiel (`META.invitations.
    premier_tableau_le`, dit aux seuls superadmins), la valeur se voit : une
-   carte, sous la barre, propose au dirigeant d'inviter — une fois, jusqu'à
+   carte, en tête de la page, propose au dirigeant d'inviter — une fois, jusqu'à
    « Voir les invitations » ou « Plus tard », retenus dans ce navigateur. Le
    relevé mensuel la reprend ensuite, chaque mois. Elle ne demande rien au
    serveur. */
@@ -11698,12 +11827,12 @@ function majCarteInvitations() {
    (tests/test_rapports_ui.py, son source passé par l'entrée standard de
    node). */
 
-/* ── Écrire dans la doctrine vivante ────────────────────────────────────
+/* ── Écrire une règle, avec tous ses réglages ───────────────────────────
    Une seule fenêtre, pour une première version comme pour la suivante. Le
    serveur juge tout — compte, nature, mandat, mesure, sources, secret — et
    ses refus s'affichent tels quels, en français ; la page ne fait que ne
-   pas offrir ce qu'elle sait refusé (« décidé » sans mandat, un « décidé »
-   gardé pour soi). L'auteur est le compte connecté, jamais un champ.
+   pas offrir ce qu'elle sait refusé (« décidé » à qui ne décide d'aucun
+   domaine, un « décidé » gardé pour soi). L'auteur est le compte connecté, jamais un champ.
 
    Deux boutons, et c'est la personne qui choisit (`partage`) : « Proposer à
    tous » — la règle attend la décision de qui décide de son périmètre, en
@@ -11721,7 +11850,7 @@ const RELATIONS_VUE = [
   ['remplace', 'Remplacer', 'les versions cochées ne sont plus en vigueur ; l’historique les garde'],
   ['complete', 'Compléter', 'la vôtre s’ajoute ; les versions cochées restent en vigueur'],
   ['contredit', 'Contredire', 'les versions cochées restent en vigueur ; elles et la vôtre sont marquées « En '
-    + 'conflit » jusqu’à ce que le responsable du domaine tranche, avec une règle « décidé » qui porte sur elles'],
+    + 'conflit » jusqu’à ce qu’un responsable en garde une'],
 ];
 
 // L'ancre comme le serveur la range : sans blancs autour, en minuscules.
@@ -11738,7 +11867,7 @@ function ancreProposee(genre, titre) {
   return (prefixe ? `${prefixe}/${slug}` : slug).slice(0, 120).replace(/[-/]+$/, '');
 }
 
-// Les natures offertes, dans l'ordre de précédence : « décidé » avec un mandat seulement.
+// Les natures offertes, dans l'ordre de précédence : « décidé » à qui décide d'un domaine seulement.
 function naturesOffertes(W) {
   const permises = W.natures.map((n) => n.cle);
   return ORDRE_NATURES_VUE.filter((k) => permises.includes(k) && (k !== 'decide' || W.mandats.length > 0));
@@ -11747,26 +11876,28 @@ function naturesOffertes(W) {
 /* Les versions courantes d'une ancre (le 409), cochées par défaut, et le
    choix de ce que la nouvelle en fait. `duCadre` : une section du cadre se
    modifie en entier — elle remplace, et rien d'autre ne s'offre (le serveur
-   refuse qu'elle complète ou contredise). */
-function htmlConfrontation(existant, duCadre) {
+   refuse qu'elle complète ou contredise). `modifiee` : le numéro de la règle
+   que l'on modifie — elle seule est cochée, et « Remplacer » choisi. */
+function htmlConfrontation(existant, duCadre, modifiee) {
   const relations = RELATIONS_VUE.filter(([cle]) => !duCadre || cle === 'remplace');
   const liste = trierEntrees(vueTableau(existant)
     .filter((e) => e && typeof e === 'object' && !Array.isArray(e)).map(lireEntree));
   const versions = liste.length ? `<ul class="dv-existant">${liste.map((e) => `<li>
-        <label class="dv-choix">${e.id !== null ? `<input type="checkbox" name="remplace" value="${e.id}" checked>` : ''}
+        <label class="dv-choix">${e.id !== null ? `<input type="checkbox" name="remplace" value="${e.id}"${
+    modifiee && e.id !== modifiee ? '' : ' checked'}>` : ''}
           <span class="dv-entree-tete">${natureVue(e.nature)}<b class="dv-entree-titre">${escHtml(e.titre || 'Sans titre')}</b>${e.conflit
     ? badgeVue('confirmer', 'En conflit') : ''}</span></label>
-        ${e.texte.trim() ? `<div class="md">${rendreMarkdown(e.texte)}</div>` : ''}
+        ${htmlTexteRegle(e.texte)}
         <p class="dv-entree-pied">${piedEntree(e, null, false).map((m) => `<span>${m}</span>`).join('')}</p>
       </li>`).join('')}</ul>` : '';
   return `<div class="dv-confronte">
-      <p class="vue-alerte">Cette ancre a déjà ${liste.length ? plurielVue(liste.length, 'version en vigueur',
-    'versions en vigueur') : 'des versions en vigueur'}. Cochez celles que la vôtre concerne, et dites ce qu’elle en
-        fait. Rien n’est effacé.</p>
+      <p class="vue-alerte">${modifiee ? 'Vous modifiez une règle en vigueur' : `Cette ancre a déjà ${liste.length
+    ? plurielVue(liste.length, 'version en vigueur', 'versions en vigueur') : 'des versions en vigueur'}`}. Cochez celles
+        que la vôtre concerne, et dites ce qu’elle en fait. Rien n’est effacé.</p>
       ${versions}
       <fieldset class="dv-relation"><legend>Votre version…</legend>
         ${relations.map(([cle, mot, aide]) => `<label class="dv-choix"><input type="radio" name="relation" value="${cle}"${
-    duCadre ? ' checked' : ''}>
+    duCadre || (modifiee && cle === 'remplace') ? ' checked' : ''}>
           <span><b>${mot}</b> — ${aide}</span></label>`).join('')}
       </fieldset>
     </div>`;
@@ -11786,9 +11917,10 @@ function perimetreVue(g) {
    ni périmètre — il décrit toute l'entreprise —, ni sources — chaque
    profil le lit —, et une section tient en 20 000 caractères. Ouverte
    ailleurs, elle n'offre pas le cadre.
-   `modele` : l'entrée EN VIGUEUR que l'on modifie (`lireEntree`, une section
-   du cadre) — ses champs préremplis, sans `suite_de` : envoyée, c'est une
-   nouvelle version de son ancre, que le serveur confronte à l'ancienne. */
+   `modele` : une entrée (`lireEntree`) dont les champs préremplissent la
+   fenêtre, sans `suite_de` — la règle EN VIGUEUR que l'on modifie, avec
+   dans `existant` les versions de son ancre ; ou, sans numéro, un texte
+   commencé dans le cerveau. */
 function htmlFormVersion(genre, V, existant, reprise, modele) {
   const W = lireVivante(V);
   const D = reprise && typeof reprise === 'object' && !Array.isArray(reprise) && vueEntier(reprise.id) !== null
@@ -11822,8 +11954,6 @@ function htmlFormVersion(genre, V, existant, reprise, modele) {
     <p class="vue-alerte">Vous modifiez la demande n° ${escHtml(String(vueEntier(D.id)))} : à l’envoi, ce texte la
       remplace.</p>${D.etat === 'a_reformuler' && vueTexte(D.motif).trim()
     ? `<div class="dv-reponse"><b>La question</b><p>${escHtml(vueTexte(D.motif))}</p></div>` : ''}` : ''}
-    ${P && !D ? `<p class="vue-alerte">Vous modifiez une section en vigueur. À l’envoi, le cockpit vous montrera
-      l’actuelle, que la vôtre remplacera. L’historique garde les deux.</p>` : ''}
     <div class="dv-deux">
       <label>Genre<select name="genre">${genres.map((g) => option(g.cle, g.libelle, g.cle === choisi)).join('')}</select></label>
       <label>Nature<select name="nature">${natures.map((k) => option(k, nature(k), k === defaut)).join('')}</select></label>
@@ -11831,17 +11961,17 @@ function htmlFormVersion(genre, V, existant, reprise, modele) {
     ${duCadre ? `<p class="dv-aide">Le cadre décrit toute l’entreprise, et tout le monde le lit. Pour parler de données
       réservées, écrivez une règle ou une décision, avec ses sources. Si vous le proposez à tous, un groupe
       transversal décide, ou un superadmin s’il n’y en a pas.</p>` : ''}
-    ${duCadre ? '' : (W.mandats.length ? `<label class="dv-si-decide"${cache(defaut === 'decide')}>Domaine de votre mandat<select name="domaine">${
+    ${duCadre ? '' : (W.mandats.length ? `<label class="dv-si-decide"${cache(defaut === 'decide')}>Domaine<select name="domaine">${
     W.mandats.map((d, i) => option(d, d, W.mandats.includes(domaineRepris) ? d === domaineRepris : i === 0)).join('')}</select>
       <span class="dv-aide">Écrivez « décidé » seulement sur un sujet que « Qui décide de quoi » confie à ce domaine. Le
-        cockpit vérifie votre mandat, pas le sujet.</span></label>`
-    : '<p class="dv-aide">« Décidé » est réservé à qui a le mandat d’un domaine. Sans mandat, écrivez '
-      + '« déclaré » : le responsable du domaine tranchera.</p>')}
+        cockpit vérifie que vous décidez du domaine, pas du sujet.</span></label>`
+    : '<p class="dv-aide">« Décidé » est réservé à qui décide d’un domaine. Sinon, écrivez '
+      + '« déclaré » : une personne qui décide du domaine tranchera.</p>')}
     ${!duCadre && W.perimetres.length ? `<label class="dv-si-pas-decide"${cache(defaut !== 'decide')}>Domaine<select name="perimetre">${
     option('', 'Celui de mon groupe', !W.perimetres.some((g) => g.cle === domaineRepris))}${
     W.perimetres.map((g) => option(g.cle, perimetreVue(g), g.cle === domaineRepris)).join('')}</select>
-      <span class="dv-aide">Si vous la proposez à tous, le responsable de ce domaine décide. Si vous n’en choisissez pas,
-        c’est celui de votre groupe, ou un groupe transversal.</span></label>` : ''}
+      <span class="dv-aide">Si vous la proposez à tous, un responsable de ce domaine décide. Si vous n’en choisissez pas,
+        c’est un responsable de votre groupe, ou d’un groupe transversal.</span></label>` : ''}
     <label>Titre<input type="text" name="titre" maxlength="190" required autocomplete="off"
       placeholder="L’essentiel en une ligne"${val(P && P.titre)}></label>
     <label>Ancre<input type="text" name="ancre" maxlength="120" required autocomplete="off" spellcheck="false"
@@ -11871,12 +12001,13 @@ function htmlFormVersion(genre, V, existant, reprise, modele) {
         règle est marquée « mesure à revoir » : pour un chiffre qui bouge, fixez des dates. Ses tables s’ajoutent
         aux sources. Sans date, la mesure est celle du jour.</span>
     </fieldset>`}
-    <div class="dv-confrontation">${existant ? htmlConfrontation(existant, duCadre) : ''}</div>
+    <div class="dv-confrontation">${existant
+    ? htmlConfrontation(existant, duCadre, P && !D ? vueEntier(P.id) : null) : ''}</div>
     <div class="dv-form-pied"><button type="submit" class="vue-btn dv-envoyer" data-partage="commune">Proposer à tous</button>
       <button type="submit" class="vue-btn second dv-envoyer dv-envoyer-perso" data-partage="personnelle"${
   cache(defaut !== 'decide')}>Garder pour moi</button>
       <span class="form-msg" aria-live="polite"></span></div>
-    <p class="dv-aide">« Proposer à tous » : le responsable de son domaine décide ; si c’est vous, elle entre en vigueur
+    <p class="dv-aide">« Proposer à tous » : un responsable de son domaine décide ; si c’est vous, elle entre en vigueur
       tout de suite. « Garder pour moi » : seule votre IA s’en sert. Personne d’autre ne la lit, et vous pourrez la
       proposer plus tard.</p>
   </form>`;
@@ -11917,11 +12048,11 @@ function idsCoches(form, nom) {
 }
 
 /* Le corps du POST : les champs du contrat, rien d'autre — ni auteur, ni
-   autorité (le serveur les pose : le compte connecté, le rôle du mandat).
+   autorité (le serveur les pose).
    Les champs facultatifs vides ne partent pas. `partage` : le bouton
    choisi (« commune » ou « personnelle ») — sans lui, le serveur refuse.
-   Le domaine : celui du mandat pour un « décidé », sinon le périmètre
-   choisi ; `suite_de` : la demande que cette version reprend. */
+   Le domaine : pour un « décidé », l'un de ceux dont le compte décide ;
+   sinon le périmètre choisi ; `suite_de` : la demande que cette version reprend. */
 function corpsVersion(form, partage) {
   const lire = (nom) => valeurChamp(form, nom).trim();
   const nature = sansAccentVue(lire('nature'));
@@ -11967,7 +12098,7 @@ function manqueVersion(corps, confrontation) {
   if (vide(C.ancre)) return 'Donnez une ancre : elle est proposée d’après le titre.';
   if (vide(C.texte)) return 'Écrivez le texte de l’entrée.';
   if (vide(C.nature)) return 'Choisissez sa nature.';
-  if (C.nature === 'decide' && vide(C.domaine)) return 'Pour « décidé », choisissez le domaine de votre mandat.';
+  if (C.nature === 'decide' && vide(C.domaine)) return 'Pour « décidé », choisissez un domaine dont vous décidez.';
   if (C.nature === 'mesure' && (vide(vueObjet(C.mesure).requete) || vide(vueObjet(C.mesure).resultat))) {
     return 'Pour « mesuré », donnez la mesure : la requête et son résultat.';
   }
@@ -12016,14 +12147,14 @@ async function envoyerVersion(corps) {
   return { ok: false, message: vueTexte(erreurDe(r, TEXTE_MUET)) };
 }
 
-// Qui décide d'une demande, tel qu'il se dit après « par ».
+// Qui décide d'une demande, tel qu'il se dit après « par » : juste pour un responsable comme pour plusieurs.
 function quiDecideVue(r) {
   const R = vueObjet(r);
   const par = motVue(R.par);
-  if (par === 'responsable') return `le responsable du domaine${motVue(R.groupe) ? ` « ${motVue(R.groupe)} »` : ''}`;
-  if (par === 'transversal') return 'le responsable d’un groupe transversal';
+  if (par === 'responsable') return `un responsable du domaine${motVue(R.groupe) ? ` « ${motVue(R.groupe)} »` : ''}`;
+  if (par === 'transversal') return 'un responsable d’un groupe transversal';
   if (par === 'superadmin') return 'un superadmin';
-  return 'le responsable de son domaine';
+  return 'un responsable de son domaine';
 }
 
 // Les périmètres qu'une règle touche, quand il y en a plusieurs : aucun de leurs responsables n'en décide seul.
@@ -12060,7 +12191,7 @@ function htmlVersionEcrite(r) {
     + 'dans « Demandes ».';
   if (etat === 'validee') {
     titre = `En vigueur${version !== null ? ` — n° ${version}` : ''}`;
-    texte = 'Vous décidez de ce domaine : la règle est dans la doctrine vivante, signée et datée. '
+    texte = 'Vous décidez de ce domaine : la règle s’applique tout de suite, signée et datée. '
       + 'L’historique garde chaque version.';
   } else if (etat === 'personnelle') {
     titre = `Gardée pour vous${numero}`;
@@ -12128,12 +12259,14 @@ function brancherFormVersion(form) {
     const perso = form.querySelector('.dv-envoyer-perso');
     if (mesure) mesure.hidden = n !== 'mesure';
     if (domaine) domaine.hidden = n !== 'decide';
-    // Un « décidé » : le domaine de son mandat, pas un périmètre ; et il ne se garde pas pour soi.
+    // Un « décidé » : un domaine dont on décide, pas un périmètre ; et il ne se garde pas pour soi.
     if (perimetre) perimetre.hidden = n === 'decide';
     if (perso) perso.hidden = n === 'decide';
   };
   if (nature) nature.onchange = montrer;
   montrer();
+  // Un titre déjà là, sans ancre : un texte commencé dans le cerveau.
+  proposer();
 }
 
 /* `partage` : ce que dit le bouton pressé (`partageDuBouton`) — sans lui
@@ -12169,17 +12302,25 @@ async function soumettreVersion(form, body, partage) {
 
 /* `V` : la doctrine vivante de la page (ses genres, ses natures, les
    mandats du compte, les périmètres) ; sans elle, les défauts — et pas de
-   « décidé ». `reprise` : la demande que l'on reprend. */
+   « décidé ». `reprise` : la demande que l'on reprend. `modele` : la règle
+   en vigueur que l'on modifie — la fenêtre montre déjà les versions de son
+   ancre —, ou un texte commencé. */
 function ouvrirEcriture(genre, V, reprise, modele) {
+  const M = vueObjet(modele);
+  const existant = vueEntier(M.id) === null ? null : lireVivante(V).entrees.filter((e) => e.ancre === M.ancre);
+  const quoi = genre === 'cadre' ? 'section' : 'règle';
   const body = ouvrirDialogue(reprise ? `Modifier ${reprise.depot ? 'la' : 'votre'} règle`
-    : (modele ? 'Modifier une section du cadre' : 'Écrire dans la doctrine vivante'));
-  body.innerHTML = htmlFormVersion(genre, V, null, reprise, modele);
+    : (existant ? `Modifier la ${quoi}` : `Ajouter une ${quoi}`));
+  body.innerHTML = htmlFormVersion(genre, V, existant, reprise, modele);
   const form = body.querySelector('form');
   if (!form) return null;
+  if (existant && form.dataset) form.dataset.confrontation = normaliserAncre(M.ancre);
   brancherFormVersion(form);
-  form.onsubmit = (ev) => {
+  form.onsubmit = async (ev) => {
     if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
-    return soumettreVersion(form, body, partageDuBouton(ev && ev.submitter));
+    const r = await soumettreVersion(form, body, partageDuBouton(ev && ev.submitter));
+    if (r.ok && modele) cvEcrite(vueEntier(M.id), r.version);
+    return r;
   };
   return form;
 }
@@ -12191,8 +12332,8 @@ function ouvrirEcriture(genre, V, reprise, modele) {
    ses refus s'affichent tels quels. */
 const GESTES_DEMANDE_VUE = {
   proposer: { titre: 'Proposer à tous', bouton: 'Proposer',
-    dit: 'Votre règle part chez le responsable de son domaine. S’il l’accepte, elle s’applique à tous. Si c’est vous '
-      + 'qui décidez, elle s’applique tout de suite.' },
+    dit: 'Un responsable de son domaine y répondra. S’il l’accepte, elle s’applique à tous. Si c’est vous qui '
+      + 'décidez, elle s’applique tout de suite.' },
   retirer: { titre: 'Retirer la règle', bouton: 'Retirer',
     dit: 'Votre IA ne s’en servira plus. C’est définitif.' },
 };
@@ -12254,9 +12395,9 @@ function ouvrirGesteDemande(d, geste) {
 /* ═══ ADMINISTRATION › GROUPES ══════════════════════════════════════════
    Les groupes matérialisent la structure de l'entreprise là où elle
    décide de ses règles : un par domaine de « Qui décide de quoi » — le
-   commercial, la finance, le marketing… Chacun a UN responsable, qui
-   décide des règles de son
-   périmètre ; un groupe transversal décide de ce qui n'a pas de périmètre,
+   commercial, la finance, le marketing… Chacun a un ou plusieurs
+   responsables, qui décident des règles de son périmètre : le premier qui
+   répond décide. Un groupe transversal décide de ce qui n'a pas de périmètre,
    de ce qui en touche plusieurs, et de ce dont le groupe n'a pas de
    responsable. Le superadmin y lit ce qui attend. Une ligne par
    groupe : son nom, son état et la raison ; « Régler » ouvre sa fenêtre,
@@ -12266,17 +12407,18 @@ function ouvrirGesteDemande(d, geste) {
 let RENDU_GROUPES = 0;
 
 // Ce qu'un groupe transversal décide : un seul texte, pour la fenêtre qui le crée et celle qui le règle.
-const GROUPE_TRANSVERSAL = 'Transversal : son responsable décide des sujets sans domaine, de ceux qui en '
-  + 'touchent plusieurs, et de ceux dont le groupe n’a pas de responsable.';
+const GROUPE_TRANSVERSAL = 'Transversal : il décide des sujets sans domaine, de ceux qui en touchent '
+  + 'plusieurs, et de ceux dont le groupe n’a pas de responsable.';
 
 /* Les comptes qu'un groupe peut nommer : ouverts, et pas techniques — un
    responsable est une personne. Un compte déjà nommé reste dans la liste
-   (`gardes`), fermé ou technique : la liste ne ment pas sur ce qui est. */
+   (`gardes`), fermé ou technique : la liste ne ment pas sur ce qui est.
+   Les nommés d'abord, puis par adresse : on les voit sans chercher. */
 function comptesDeGroupe(comptes, gardes) {
   const garde = new Set((Array.isArray(gardes) ? gardes : []).map((x) => Number(x)));
   return (Array.isArray(comptes) ? comptes : [])
     .filter((c) => c && Number.isInteger(c.id) && ((c.actif && !c.technique) || garde.has(c.id)))
-    .sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')));
+    .sort((a, b) => garde.has(b.id) - garde.has(a.id) || String(a.email || '').localeCompare(String(b.email || '')));
 }
 
 // Un groupe servi, lu avec ses défauts : une charge difforme ne casse rien.
@@ -12306,7 +12448,8 @@ function etatGroupe(g) {
   if (g.ferme) return ['', 'Fermé', 'il ne décide plus de rien'];
   if (g.responsables.length) {
     const qui = g.responsables.map((r) => r.email || `compte n° ${r.id}`).join(', ');
-    return [' badge-deja', 'Responsable nommé', g.role ? `${qui} · ${g.role}` : qui];
+    const n = g.responsables.length;
+    return [' badge-deja', n > 1 ? `${n} responsables` : 'Responsable nommé', g.role ? `${qui} · ${g.role}` : qui];
   }
   return [' badge-confirmer', 'Sans responsable', g.transversal ? 'il ne décide de rien pour l’instant'
     : 'ses demandes vont à un groupe transversal, ou à un superadmin s’il n’y en a pas'];
@@ -12328,20 +12471,20 @@ function htmlGroupes(d) {
         <button type="button" class="vue-btn petit second groupe-regler" data-groupe-regler="${escHtml(g.cle)}"
           aria-label="${escHtml(`Régler le groupe ${g.libelle || g.cle}`)}">Régler</button></li>`;
   }).join('')}</ul>` : '<p class="vue-doux groupes-vide">Aucun groupe pour l’instant. Quand une règle est '
-    + 'proposée, la personne qui a le mandat de son domaine décide. S’il n’y en a pas, c’est un superadmin.</p>';
+    + 'proposée, une personne qui a le mandat de son domaine décide. S’il n’y en a pas, c’est un superadmin.</p>';
   const H = vueObjet(D.hors_groupes);
   const hors = attenteVue(Number.isInteger(H.en_attente) && H.en_attente > 0 ? H.en_attente : 0,
     typeof H.attend_depuis === 'string' ? H.attend_depuis : '');
   return `<section class="vue-carte licence-carte groupes-s-liste" aria-labelledby="groupes-t-liste">
       <div class="vue-carte-tete"><h2 id="groupes-t-liste" tabindex="-1">Les groupes de l’entreprise</h2></div>
       <p class="vue-doux">Créez un groupe par domaine de « Qui décide de quoi » : le commercial, la finance, le marketing…
-        Son responsable décide des règles proposées dans ce domaine. Une règle va dans le domaine des règles déjà
-        en vigueur sur son sujet ou, si le sujet est nouveau, dans celui qu’elle indique. Un groupe transversal décide
-        des sujets sans domaine, de ceux qui en touchent plusieurs, et de ceux dont le groupe n’a pas de
-        responsable. S’il n’y en a pas, un superadmin décide.</p>
+        Nommez un ou plusieurs responsables : ils décident des règles proposées dans ce domaine. Une règle va dans le
+        domaine des règles déjà en vigueur sur son sujet ou, si le sujet est nouveau, dans celui qu’elle indique. Un
+        groupe transversal décide des sujets sans domaine, de ceux qui en touchent plusieurs, et de ceux dont le groupe
+        n’a pas de responsable. S’il n’y en a pas, un superadmin décide.</p>
       ${liste}
       ${hors ? `<p class="vue-doux groupes-hors">Hors de ces groupes : <b>${escHtml(hors)}</b>, sans domaine, sur
-        plusieurs, ou sur un domaine sans groupe ouvert. La personne qui a le mandat de ce domaine décide, s’il y en
+        plusieurs, ou sur un domaine sans groupe ouvert. Une personne qui a le mandat de ce domaine décide, s’il y en
         a une. Sinon, c’est un responsable transversal, ou un superadmin, dans « Demandes ».</p>` : ''}
       <p class="form-msg licence-msg" data-msg="liste"></p>
     </section>
@@ -12352,66 +12495,80 @@ function htmlGroupes(d) {
           placeholder="Finance"></label>
         <label class="dv-choix"><input type="checkbox" name="transversal"> ${GROUPE_TRANSVERSAL}</label>
         <p class="dv-aide">Sa clé vient du nom (« finance ») : c’est elle qu’une règle indique comme domaine. Elle ne
-          changera plus et ne pourra pas resservir. Tout le monde peut lire le nom d’un groupe et le rôle de son
-          responsable : n’y mettez ni nom de personne, ni projet confidentiel.</p>
+          changera plus et ne pourra pas resservir. Tout le monde peut lire le nom d’un groupe et le rôle de ses
+          responsables : n’y mettez ni nom de personne, ni projet confidentiel.</p>
         <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Créer le groupe</button>
           <span class="form-msg licence-msg" data-msg="creer"></span></div>
       </form>
     </section>`;
 }
 
+// Quelqu'un a réglé cette liste depuis que la fenêtre l'a lue (409) : rien n'est parti, et la fenêtre la montre à jour.
+const LISTE_CHANGEE = 'Quelqu’un a changé cette liste entre-temps. La voici à jour. Vos changements n’ont pas été enregistrés.';
+
 /* La fenêtre d'un groupe : un formulaire par réglage (`data-reglage`), un
-   seul envoyé à la fois. `message` : ce que le dernier réglage a fait.
-   `comptes` : la liste lue, ou null quand elle n'a pas pu l'être — le
-   responsable et les membres ne se règlent alors pas : un envoi sans la
-   liste retirerait le responsable, ou tous les membres. */
-function htmlReglerGroupe(g, comptes, message) {
+   seul envoyé à la fois. `message` : ce que le dernier réglage a fait, ou
+   `LISTE_CHANGEE` ; `attend` : ce qui reste à enregistrer, dit dessous.
+   `comptes` : la liste lue, ou null quand elle n'a pas pu l'être — les
+   responsables et les membres ne se règlent alors pas : un envoi sans la
+   liste retirerait tous les responsables, ou tous les membres. */
+function htmlReglerGroupe(g, comptes, message, attend) {
   const G = lireGroupe(g);
-  const dit = message ? `<div class="vue-envoyee" role="status">${typeof iconeVue === 'function' ? iconeVue('coche') : ''}
-      <div><b>${escHtml(message)}</b></div></div>` : '';
+  const reste = attend ? `<p>Pas encore enregistré : ${escHtml(attend)}.</p>` : '';
+  let dit = '';
+  if (message === LISTE_CHANGEE) dit = `<div class="vue-alerte" role="alert">${escHtml(message)}${reste}</div>`;
+  else if (message) {
+    dit = `<div class="vue-envoyee" role="status">${typeof iconeVue === 'function' ? iconeVue('coche') : ''}
+      <div><b>${escHtml(message)}</b>${reste}</div></div>`;
+  }
   if (G.ferme) {
     return `${dit}<form class="dv-form groupe-reglage" data-reglage="rouvrir">
       <p class="vue-doux">Ce groupe est fermé : il ne décide plus de rien, et aucune règle ne peut plus l’indiquer. Si
-        vous le rouvrez, il faudra nommer de nouveau son responsable et ses membres.</p>
+        vous le rouvrez, il faudra nommer de nouveau ses responsables et ses membres.</p>
       <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Rouvrir le groupe</button>
         <span class="form-msg" aria-live="polite"></span></div></form>`;
   }
   const nommes = G.responsables.map((r) => r.id);
   const membres = G.membres.map((m) => m.id);
+  // Chacun choisit son nom : celui qui se ferait passer pour une adresse ne se montre pas.
   const qui = (c) => {
     const nom = nomAfficheCompte(c);
-    const email = String(c.email || '');
-    return nom && nom !== email ? `${nom} (${email})` : email;
+    const email = String(c.email || '') || `compte n° ${c.id}`;
+    return nom && !nom.normalize('NFKC').includes('@') ? `${nom} (${email})` : email;
   };
-  const choix = comptesDeGroupe(comptes, nommes);
-  const cases = comptesDeGroupe(comptes, membres);
+  /* Les comptes à cocher : une case chacun, la même liste pour les responsables et pour les membres. Un compte
+     nommé depuis que la page a lu les comptes y est aussi : sans sa case, enregistrer le retirerait. */
+  const lus = (Array.isArray(comptes) ? comptes : []).map((c) => vueObjet(c).id);
+  const tous = (Array.isArray(comptes) ? comptes : []).concat(G.responsables.concat(G.membres)
+    .filter((c, i, liste) => !lus.includes(c.id) && liste.findIndex((x) => x.id === c.id) === i));
+  const cases = (nom, coches) => comptesDeGroupe(tous, coches)
+    .map((c) => `<label class="dv-choix"><input type="checkbox" name="${nom}" value="${c.id}"${
+      coches.includes(c.id) ? ' checked' : ''}> ${escHtml(qui(c))}</label>`).join('')
+    || '<p class="vue-doux">Aucun compte ouvert à nommer : invitez-les dans « Comptes ».</p>';
   const nomEtFermeture = htmlNomEtFermetureGroupe(G);
   if (!Array.isArray(comptes)) {
     return `${dit}<p class="vue-alerte" role="alert">Les comptes n’ont pas pu être lus : impossible de choisir ici
-      le responsable et les membres de ce groupe. Fermez cette fenêtre, puis rechargez la page.</p>${nomEtFermeture}`;
+      les responsables et les membres de ce groupe. Fermez cette fenêtre, puis rechargez la page.</p>${nomEtFermeture}`;
   }
-  return `${dit}<form class="dv-form groupe-reglage" data-reglage="responsable">
-      <fieldset><legend>Le responsable</legend>
-        <label>Compte<select name="responsable"><option value=""${nommes.length ? '' : ' selected'}>Aucun</option>${
-  choix.map((c) => `<option value="${c.id}"${nommes.includes(c.id) ? ' selected' : ''}>${escHtml(qui(c))}</option>`)
-    .join('')}</select></label>
+  return `${dit}<form class="dv-form groupe-reglage" data-reglage="responsables">
+      <fieldset><legend>Les responsables</legend>
+        ${cases('responsables', nommes)}
+        <p class="dv-aide">Ne cochez que les personnes qui décident dans ce domaine. Le premier qui répond à une
+          règle proposée décide pour tous. Les autres lisent sa réponse, même s’ils sont nommés après. Une règle
+          qu’un responsable écrit lui-même s’applique tout de suite. Chacun peut aussi rendre un tableau officiel, et
+          ne décide que des règles dont il peut lire les sources. Une personne décochée perd ces droits, et ses
+          tableaux officiels dans ce domaine passent «\u00a0Officiel · suspendu\u00a0».</p>
         <label>Rôle<input name="role" maxlength="120" autocomplete="off" placeholder="la direction financière"
           value="${escHtml(G.role)}">
-          <span class="dv-aide">Le rôle affiché avec ses décisions, jamais un nom.</span></label>
-        <p class="dv-aide">Il décide des règles proposées dans ce domaine, y écrit du « décidé » et peut y rendre
-          un tableau officiel. Un groupe n’a qu’un responsable : l’ancien perd ce mandat, et ses
-          tableaux officiels dans ce domaine passent « Officiel · suspendu ». Il ne décide que des demandes dont il
-          peut lire les sources.</p>
-        <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Nommer</button>
+          <span class="dv-aide">Le rôle affiché avec leurs décisions, jamais un nom.</span></label>
+        <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Enregistrer les responsables</button>
           <span class="form-msg" aria-live="polite"></span></div>
       </fieldset></form>
     <form class="dv-form groupe-reglage" data-reglage="membres">
       <fieldset><legend>Les membres</legend>
-        ${cases.length ? cases.map((c) => `<label class="dv-choix"><input type="checkbox" name="membres" value="${c.id}"${
-    membres.includes(c.id) ? ' checked' : ''}> ${escHtml(qui(c))}</label>`).join('')
-    : '<p class="vue-doux">Aucun compte ouvert à nommer : invitez-les dans « Comptes ».</p>'}
-        <p class="dv-aide">Une règle proposée sans domaine va au responsable du groupe de son auteur, quand il
-          n’est membre que d’un seul.</p>
+        ${cases('membres', membres)}
+        <p class="dv-aide">Une règle proposée sans domaine va au groupe de son auteur, quand il n’est membre que
+          d’un seul.</p>
         <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Enregistrer les membres</button>
           <span class="form-msg" aria-live="polite"></span></div>
       </fieldset></form>${nomEtFermeture}`;
@@ -12431,74 +12588,103 @@ function htmlNomEtFermetureGroupe(G) {
       </fieldset></form>
     <form class="dv-form groupe-reglage" data-reglage="fermer">
       <fieldset><legend>Fermer le groupe</legend>
-        <p class="dv-aide">Un groupe fermé ne décide plus de rien : son responsable perd ce mandat, ses tableaux
-          officiels dans ce domaine passent « Officiel · suspendu », et ses membres sont retirés. Les règles déjà
-          acceptées restent en vigueur. Sa clé ne pourra pas resservir.</p>
+        <p class="dv-aide">Un groupe fermé ne décide plus de rien : ses responsables perdent ces droits, leurs tableaux
+          officiels dans ce domaine passent «\u00a0Officiel · suspendu\u00a0», et ses membres sont retirés. Les règles
+          déjà acceptées restent en vigueur. Sa clé ne pourra pas resservir.</p>
         <div class="dv-form-pied"><button type="submit" class="vue-btn petit second">Fermer le groupe</button>
           <span class="form-msg" aria-live="polite"></span></div>
       </fieldset></form>`;
 }
 
 /* Le corps d'UN réglage, pur : la route n'en prend qu'un par requête. Rend
-   `{ corps, fait }` — ou `{ manque }`, ce qu'il faut écrire d'abord. */
-function corpsReglageGroupe(form, reglage) {
-  if (reglage === 'responsable') {
-    const brut = valeurChamp(form, 'responsable').trim();
-    const id = brut ? Number(brut) : null;
-    if (brut && !Number.isInteger(id)) return { manque: 'Choisissez un compte.' };
-    const role = valeurChamp(form, 'role').trim();
-    // Le rôle part toujours avec un compte nommé : vidé, il ne reste pas.
-    return { corps: id === null ? { responsable: null } : { responsable: id, role },
-      fait: id === null ? 'Le groupe n’a plus de responsable' : 'Responsable nommé' };
+   `{ corps, fait }` — ou `{ manque }`, ce qu'il faut écrire d'abord. Une
+   liste part entière, avec celle que la fenêtre a lue (`si_inchange`) :
+   changée entre-temps, le serveur la refuse. La portée ne part que si la case
+   a changé : renommer un groupe ne rend pas celle qu'on vient de lui retirer. */
+function corpsReglageGroupe(form, reglage, g) {
+  const lus = (cle) => lireGroupe(g)[cle].map((c) => c.id);
+  if (reglage === 'responsables') {
+    const ids = idsCoches(form, 'responsables');
+    const corps = { responsables: ids, si_inchange: lus('responsables') };
+    // Le rôle part toujours avec les comptes cochés : vidé, il ne reste pas.
+    return ids.length ? { corps: Object.assign(corps, { role: valeurChamp(form, 'role').trim() }), fait: 'Responsables enregistrés' }
+      : { corps, fait: 'Le groupe n’a plus de responsable' };
   }
   if (reglage === 'membres') {
-    return { corps: { membres: idsCoches(form, 'membres') }, fait: 'Membres enregistrés' };
+    return { corps: { membres: idsCoches(form, 'membres'), si_inchange: lus('membres') }, fait: 'Membres enregistrés' };
   }
   if (reglage === 'nom') {
     const libelle = valeurChamp(form, 'libelle').trim();
     if (!libelle) return { manque: 'Écrivez le nom du groupe.' };
     const el = champDe(form, 'transversal');
-    return { corps: { libelle, transversal: !!(el && el.checked) }, fait: 'Enregistré' };
+    const transversal = !!(el && el.checked);
+    return { corps: transversal === lireGroupe(g).transversal ? { libelle } : { libelle, transversal }, fait: 'Enregistré' };
   }
   if (reglage === 'fermer') return { corps: { ferme: true }, fait: 'Groupe fermé' };
   if (reglage === 'rouvrir') return { corps: { ferme: false }, fait: 'Groupe rouvert' };
   return { manque: 'Réglage inconnu.' };
 }
 
-// L'envoi d'un réglage, pur : { ok, groupe } | { ok: false, message }.
+// L'envoi d'un réglage, pur : { ok, groupe } | { ok: false, message, groupe? } — le groupe relu, quand sa liste a changé.
 async function envoyerReglageGroupe(cle, corps) {
   const r = await jfetchSur(`/api/doctrine/groupes/${encodeURIComponent(String(cle || ''))}`,
     { method: 'POST', body: JSON.stringify(corps) });
   if (r.ok) return { ok: true, groupe: r.data };
   if (r.status === 401) { location.reload(); return { ok: false, message: 'connexion requise' }; }
-  return { ok: false, message: String(erreurDe(r)) };
+  const relu = vueObjet(r.data).groupe;
+  return r.status === 409 && relu ? { ok: false, message: LISTE_CHANGEE, groupe: relu }
+    : { ok: false, message: String(erreurDe(r)) };
 }
 
-/* La fenêtre de réglage : chaque formulaire envoie SON réglage ; réussi,
-   la fenêtre se redessine sur le groupe relu, et l'onglet derrière se
-   relit (`apres`). */
-function ouvrirReglerGroupe(g, comptes, apres, message) {
+// Ce qu'une fenêtre redessinée peut garder : le nom de chaque réglage, tel qu'il se dit.
+const REGLAGES_GARDES = { responsables: 'les responsables', membres: 'les membres', nom: 'le nom' };
+
+/* Les champs d'un formulaire changés depuis l'affichage, et pas enregistrés :
+   `{ champ: { checked, value } }` — une case se reconnaît à son nom et à son compte. */
+function champsChanges(form) {
+  const out = {};
+  for (const i of Array.from(form.querySelectorAll('input'))) {
+    const change = i.type === 'checkbox' ? typeof i.checked === 'boolean' && i.checked !== i.hasAttribute('checked')
+      : typeof i.value === 'string' && i.value !== (i.getAttribute('value') || '');
+    if (change) out[cleChampChange(i)] = { checked: i.checked, value: i.value };
+  }
+  return out;
+}
+
+function cleChampChange(i) { return `${i.getAttribute('name')} ${i.type === 'checkbox' ? i.getAttribute('value') : ''}`; }
+
+/* La fenêtre de réglage : chaque formulaire envoie SON réglage ; réussi —
+   ou refusé parce que la liste a changé entre-temps —, la fenêtre se
+   redessine sur le groupe relu, et l'onglet derrière se relit (`apres`). Ce
+   qui est coché ou écrit dans les autres formulaires sans être enregistré
+   reste en place, et se dit (`restes`). */
+function ouvrirReglerGroupe(g, comptes, apres, message, restes) {
   const G = lireGroupe(g);
-  const body = ouvrirDialogue(`Régler le groupe « ${G.libelle || G.cle} »`);
-  body.innerHTML = htmlReglerGroupe(g, comptes, message);
+  const R = G.ferme ? {} : vueObjet(restes);
+  const attend = Object.keys(REGLAGES_GARDES).filter((k) => Object.keys(vueObjet(R[k])).length).map((k) => REGLAGES_GARDES[k]);
+  const body = ouvrirDialogue(`Régler le groupe «\u00a0${G.libelle || G.cle}\u00a0»`);
+  body.innerHTML = htmlReglerGroupe(g, comptes, message, attend.join(', '));
   // Ce que le réglage a fait se lit en tête : la fenêtre y revient.
   if (message) body.scrollTop = 0;
   const forms = typeof body.querySelectorAll === 'function' ? Array.from(body.querySelectorAll('[data-reglage]')) : [];
   for (const form of forms) {
     const reglage = form.getAttribute('data-reglage');
+    const garde = vueObjet(R[reglage]);
+    for (const i of Array.from(form.querySelectorAll('input'))) Object.assign(i, garde[cleChampChange(i)]);
     form.onsubmit = async (ev) => {
       if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
       const msg = form.querySelector('.form-msg');
       const dire = (t) => { if (msg) msg.textContent = t; };
-      const lu = corpsReglageGroupe(form, reglage);
+      const lu = corpsReglageGroupe(form, reglage, G.cle ? g : null);
       if (lu.manque) { dire(lu.manque); return { ok: false, message: lu.manque }; }
       const bouton = form.querySelector('.vue-btn');
       if (bouton) bouton.disabled = true;
       dire('');
       const r = await envoyerReglageGroupe(G.cle, lu.corps);
       if (bouton) bouton.disabled = false;
-      if (!r.ok) { dire(r.message); return r; }
-      ouvrirReglerGroupe(r.groupe, comptes, apres, lu.fait);
+      if (!r.groupe) { dire(r.message); return r; }
+      const autres = forms.filter((x) => x !== form).map((x) => [x.getAttribute('data-reglage'), champsChanges(x)]);
+      ouvrirReglerGroupe(r.groupe, comptes, apres, r.ok ? lu.fait : r.message, Object.fromEntries(autres));
       if (typeof apres === 'function') apres();
       return r;
     };
@@ -12534,7 +12720,7 @@ async function rendreAdminGroupes(body, page) {
     return;
   }
   const d = res.data || {};
-  // null : la liste n'a pas pu être lue — la fenêtre d'un groupe ne règle alors ni responsable ni membres.
+  // null : la liste n'a pas pu être lue — la fenêtre d'un groupe ne règle alors ni responsables ni membres.
   const comptes = cpt.ok && Array.isArray(cpt.data.comptes) ? cpt.data.comptes : null;
   contenu.innerHTML = htmlGroupes(d);
   const dire = (section, texte, ok) => {
@@ -12570,7 +12756,12 @@ async function rendreAdminGroupes(body, page) {
       await rendreAdminGroupes(body, page);
       const cree = lireGroupe(r.data);
       const apres = body.querySelector('.groupes-contenu [data-msg="liste"]');
-      if (apres) direMessage(apres, `Groupe « ${cree.libelle || cree.cle} » créé : nommez son responsable.`, true);
+      // Un domaine qui portait déjà un mandat : ses titulaires sont responsables du groupe dès sa création.
+      const deja = cree.responsables.map((r2) => r2.email || `compte n° ${r2.id}`).join(', ');
+      if (apres) {
+        direMessage(apres, `Groupe « ${cree.libelle || cree.cle} » créé. ${deja ? `Responsables déjà nommés : ${deja}.`
+          : 'Nommez ses responsables.'}`, true);
+      }
       const annonce = body.querySelector('[data-groupes-annonce]');
       if (annonce) annonce.textContent = `Groupe ${cree.libelle || cree.cle} créé.`;
     };
@@ -12637,7 +12828,7 @@ function htmlHistorique(ancre, versions) {
     return `<li class="dv-version dv-version-${s.etat}">
         <div class="dv-entree-tete">${badgeVue(etat, libelle)}${s.conflit ? badgeVue('confirmer', 'En conflit') : ''}${
   v.relation === 'retrait' ? '' : natureVue(v.nature)}<b class="dv-entree-titre">${escHtml(v.titre || 'Sans titre')}</b></div>
-        ${v.texte.trim() ? `<div class="md">${rendreMarkdown(v.texte)}</div>` : ''}${htmlMesure(v)}
+        ${htmlTexteRegle(v.texte)}${htmlMesure(v)}
         <p class="dv-entree-pied">${piedEntree(v, null, false).map((m) => `<span>${m}</span>`).join('')}</p>
       </li>`;
   }).join('')}</ol>
@@ -12710,7 +12901,7 @@ function plurielProfil(n, un, plusieurs) {
   return `${n} ${n > 1 ? plusieurs : un}`;
 }
 
-// Deux pictogrammes de plus que la barre n'a pas (ICONES_NAV), au même trait.
+// Deux pictogrammes de plus que le menu n'a pas (ICONES_NAV), au même trait.
 const PROFILS_ICONES = { plus: '<path d="M12 5v14"/><path d="M5 12h14"/>', coche: '<path d="M20 6 9 17l-5-5"/>',
   chevron: '<path d="m9 18 6-6-6-6"/>' };
 function iconeProfil(nom) {
@@ -13601,11 +13792,11 @@ function retenirEspace(E) {
     META.espace = Object.assign({}, META.espace && typeof META.espace === 'object' ? META.espace : {},
       { cartes: E.cartes.filter((c) => typeof c === 'string' && c) });
   }
-  // La barre suit : Mon espace y entre avec sa première carte, en sort avec la dernière.
+  // Le menu suit : Mon espace y entre avec sa première carte, en sort avec la dernière.
   majEntreeEspace();
 }
 
-/* Un tableau que le serveur vient de rendre (`{tableau}`) : la barre le
+/* Un tableau que le serveur vient de rendre (`{tableau}`) : le menu le
    connaît sous son titre et sa portée du moment. → {id, titre, portee}. */
 function retenirTableau(brut) {
   const t = tableauDeMeta(brut);
@@ -13622,9 +13813,9 @@ function oublierTableau(id) {
 }
 
 /* La liste que la page vient de relire (`/api/tableaux`, lue par
-   lireTableaux) fait foi : la barre et les libellés de Mon espace la
-   suivent — un tableau supprimé ailleurs quitte la barre ; des tableaux
-   retenus faute de verdict, la barre le dit (ou ne le dit plus). */
+   lireTableaux) fait foi : le menu et les libellés de Mon espace la
+   suivent — un tableau supprimé ailleurs quitte le menu ; des tableaux
+   retenus faute de verdict, le menu le dit (ou ne le dit plus). */
 function synchroniserTableaux(T) {
   if (!META || !T || typeof T !== 'object' || !Array.isArray(T.tableaux)) return;
   META.tableaux = T.tableaux.map(tableauDeMeta).filter(Boolean);
@@ -13635,7 +13826,7 @@ function synchroniserTableaux(T) {
   majBoutonsEspace();
 }
 
-// Chaque geste « Mon espace » de la page (menus ⋯, carte dépliée) dit l'état.
+// Le bouton « Mon espace » du panneau dit l'état.
 function majBoutonsEspace() {
   document.querySelectorAll('[data-epingler]').forEach((b) => {
     const cle = b.getAttribute('data-epingler');
@@ -13643,25 +13834,18 @@ function majBoutonsEspace() {
   });
 }
 
-/* Le micro-retour d'un geste « Mon espace » : sur le bouton — le menu ⋯
-   reste ouvert —, ou, pour un refus, dans `msg` quand il y en a un (la
-   carte dépliée : un bouton de pied ne s'élargit pas). Le libellé revient
-   ensuite à l'état. */
+/* Le micro-retour d'un geste « Mon espace » : fait, le bouton le dit un
+   instant, puis revient à l'état ; refusé, la phrase s'écrit dans `msg`, à
+   côté (un bouton de pied de panneau ne s'élargit pas). */
 function direEspace(bouton, msg, cle, texte, refus) {
   if (msg) {
     msg.textContent = refus ? texte : '';
     msg.hidden = !refus;
     msg.className = `kpi-epingle-msg${refus ? ' refus' : ''}`;
-    if (refus) return;
   }
-  if (!bouton) return;
+  if (refus || !bouton) return;
   bouton.textContent = texte;
-  if (bouton.classList) bouton.classList.toggle('refus', !!refus);
-  setTimeout(() => {
-    if (bouton.textContent !== texte) return;
-    bouton.textContent = libelleEspace(cle);
-    if (bouton.classList) bouton.classList.remove('refus');
-  }, refus ? 6000 : 1800);
+  setTimeout(() => { if (bouton.textContent === texte) bouton.textContent = libelleEspace(cle); }, 1800);
 }
 
 /* Épingler une carte à Mon espace — ou l'en retirer : le geste suit l'état
@@ -13690,7 +13874,7 @@ async function basculerEspace(cle, bouton, msg) {
   return r;
 }
 
-/* Le geste de la carte dépliée (ouvrirKpi), qui sert aussi ⌘K : posé
+/* « Ajouter à Mon espace », dans le panneau (ouvrirKpi), d'où qu'il s'ouvre : posé
    quand Mon espace est servi, remis à zéro à chaque ouverture. */
 function poserEpingle(cle) {
   const b = $('#kpi-epingler');
@@ -13699,7 +13883,6 @@ function poserEpingle(cle) {
   if (!b) return false;
   b.onclick = null;
   b.disabled = false;
-  if (b.classList) b.classList.remove('refus');
   if (!cle || !espaceServi()) { b.hidden = true; b.removeAttribute('data-epingler'); return false; }
   b.setAttribute('data-epingler', cle);
   b.textContent = libelleEspace(cle);
@@ -13720,7 +13903,10 @@ function rafraichirPage() {
     if (cle === 'espace' && vueActive('espace')) rendu = RENDUS_VUES.espace(board, { enPlace: true });
     else if (estTableau(cle) && typeof rendreTableau === 'function') rendu = rendreTableau(board, cle, { enPlace: true });
   } catch (e) { vueEnPanne(board, cle, e); return null; }
-  return rendu && typeof rendu.catch === 'function' ? rendu.catch((e) => vueEnPanne(board, cle, e)) : rendu;
+  if (!rendu || typeof rendu.then !== 'function') return rendu;
+  // La carte du panneau resté ouvert a pu quitter la page, ou n'y avoir plus de voisine : « Sa place » s'en va.
+  return rendu.then((pose) => { if (_panneauKpi) poserPlace(_panneauKpi.cle); return pose; })
+    .catch((e) => vueEnPanne(board, cle, e));
 }
 
 // Le refus d'un geste de l'en-tête, sous l'en-tête du tableau.
@@ -13738,14 +13924,15 @@ function direTableau(texte, refus) {
    repère de dépôt avant/après — latéral entre deux cartes côte à côte), au
    clavier (Espace ou Entrée saisit, les flèches déplacent, Origine et Fin
    envoient en tête ou en fin, Entrée pose, Échap annule ; le focus reste
-   sur la poignée, la position s'annonce dans une zone `aria-live`), et par
-   le menu ⋯ (« Monter », « Descendre », « En premier », « En dernier »).
+   sur la poignée, la position s'annonce dans une zone `aria-live`), et
+   depuis le panneau du chiffre (« Sa place » : « Monter », « Descendre »,
+   « En premier », « En dernier »).
    Chaque déplacement se voit tout de suite (le nœud de la carte se déplace,
    jamais cloné : ses identifiants sont globaux) et s'écrit ensuite — une
    écriture à la fois PAR CIBLE, même d'une page quittée à la même page
    rouverte, la dernière volonté gagne, la version suivie après chaque
    réponse (`PUT /api/espace/ordre`, `PUT /api/tableaux/{id}/ordre`).
-   La volonté se FIXE quand le geste finit (posée, déposée, menu) : jamais
+   La volonté se FIXE quand le geste finit (posée, déposée, rangée) : jamais
    relue plus tard sur le plateau — une saisie au clavier en cours n'y est
    pas encore, une autre page n'y est pour rien —, et elle part même si le
    lecteur a quitté la page entre-temps.
@@ -13966,20 +14153,9 @@ function marquerPosee(carte) {
   setTimeout(() => { if (carte.classList) carte.classList.remove('posee'); }, 900);
 }
 
-/* Les items du menu ⋯ disent ce qui est possible : on ne monte pas la
-   première carte, on ne descend pas la dernière. */
+// L'ordre a changé : le panneau ouvert dit ce qui est possible pour sa carte.
 function majOrdreUi(etat) {
-  const visibles = cartesVisiblesDuPlateau(etat.board);
-  visibles.forEach((c, i) => {
-    for (const b of c.querySelectorAll('[data-ordre]')) {
-      const q = b.getAttribute('data-ordre');
-      const non = ((q === 'monter' || q === 'premier') && i === 0)
-        || ((q === 'descendre' || q === 'dernier') && i === visibles.length - 1);
-      b.disabled = non;
-      if (non) b.setAttribute('aria-disabled', 'true');
-      else b.removeAttribute('aria-disabled');
-    }
-  });
+  if (_panneauKpi && etat === _ordreEtat) poserPlace(_panneauKpi.cle);
 }
 
 /* Le plateau qu'on range est-il encore celui qu'on regarde ? La page
@@ -14140,7 +14316,7 @@ function enregistrerOrdre(etat, cle) {
    s'interrompt et la page revient à l'ordre que le serveur a confirmé — un
    409 la relit (elle avait changé ailleurs). Le focus reste où il était :
    déplacer un nœud le lui fait perdre, le relire le remplace — la poignée
-   ou le bouton ⋯ de sa carte se retrouvent par la clé. Le refus se dit UNE
+   ou le libellé de sa carte se retrouvent par la clé. Le refus se dit UNE
    fois aux lecteurs d'écran (sous l'en-tête, `role=status` ; la zone
    d'annonce se tait — après un 409, un instant après la relecture, qui a
    recréé la zone) et se voit sur la carte du geste, revenue. */
@@ -14187,14 +14363,14 @@ function refuserOrdre(etat, r, cle) {
 }
 
 /* Ce qui a le focus dans le plateau : l'élément, et de quoi le retrouver
-   dans une page relue — la clé de sa carte, et s'il était dans ses
-   actions (le bouton ⋯) plutôt que sur la poignée. null : ailleurs. */
+   dans une page relue — la clé de sa carte, et s'il était sur son libellé
+   plutôt que sur la poignée. null : ailleurs. */
 function focusDuPlateau(etat) {
   const a = typeof document !== 'undefined' ? document.activeElement : null;
   if (!a || a.nodeType !== 1 || typeof etat.board.contains !== 'function' || !etat.board.contains(a)) return null;
   const carte = typeof a.closest === 'function' ? a.closest('.card') : null;
   return { el: a, cle: carte ? carte.getAttribute('data-cle') : null,
-    menu: !!(typeof a.closest === 'function' && a.closest('.ck-actions')) };
+    titre: !!(typeof a.closest === 'function' && a.closest('.ck-ouvrir')) };
 }
 
 /* Le focus rendu (sans faire défiler) : au même élément s'il est encore là,
@@ -14207,8 +14383,8 @@ function rendreFocusOrdre(board, f) {
   let el = f.el && f.el.isConnected !== false && board.contains(f.el) ? f.el : null;
   if (!el && f.cle) {
     const carte = cartesDuPlateau(board).find((c) => c.getAttribute('data-cle') === f.cle);
-    el = carte ? (f.menu ? carte.querySelector('.ck-menu-btn')
-      : carte.querySelector('.ck-poignee') || carte.querySelector('.ck-menu-btn')) : null;
+    el = carte ? (f.titre ? carte.querySelector('.ck-ouvrir')
+      : carte.querySelector('.ck-poignee') || carte.querySelector('.ck-ouvrir')) : null;
   }
   if (el && typeof el.focus === 'function' && document.activeElement !== el) el.focus({ preventScroll: true });
 }
@@ -14221,7 +14397,8 @@ function rendreFocusOrdre(board, f) {
    glissement : retirée seule au bout de quelques secondes, elle faisait
    remonter d'un coup toute la grille sous le pointeur — et bouger les
    cibles d'un glisser entamé entre-temps. Le message de l'en-tête reste.
-   → la carte notée, ou null. */
+   Le panneau ouvert sur cette carte le dit aussi : sur un téléphone, il
+   cache la page. → la carte notée, ou null. */
 function noterRefusOrdre(board, cle, raison, montrer) {
   effacerRefusOrdre(board);
   const carte = cle ? cartesDuPlateau(board).find((c) => c.getAttribute('data-cle') === cle) : null;
@@ -14233,6 +14410,7 @@ function noterRefusOrdre(board, cle, raison, montrer) {
   if (tete && tete.parentNode === carte) tete.insertAdjacentElement('afterend', note);
   else carte.insertBefore(note, carte.firstChild || null);
   carte.classList.add('refusee');
+  direPlace(cle, note.textContent);
   if (montrer !== false) montrerCarte(carte);
   /* L'anneau, lui, s'en va après son animation (sans effet sur la mise en page) : une carte
      déplacée garderait sinon la classe — et rejouerait l'anneau rouge à chaque déplacement du
@@ -14246,6 +14424,7 @@ function noterRefusOrdre(board, cle, raison, montrer) {
 function effacerRefusOrdre(board) {
   for (const n of board.querySelectorAll('.ordre-refus')) n.remove();
   for (const c of board.querySelectorAll('.card.refusee')) c.classList.remove('refusee');
+  direPlace('', '');
 }
 
 /* Le serveur a rangé : ce qu'il rend devient la vérité de la page — ses
@@ -14514,20 +14693,54 @@ function finirGlisse(etat, ev, annule) {
   return enregistrerOrdre(etat, g.carte.getAttribute('data-cle'));
 }
 
-/* ── Le menu ⋯ ── */
-function ordreParMenu(etat, bouton) {
-  const carte = bouton.closest('.card');
-  if (!carte || bouton.disabled) return null;
+/* ── Depuis le panneau du chiffre ── */
+// `quoi` : monter, descendre, premier, dernier. null : la carte y est déjà.
+function rangerCarte(etat, cle, quoi) {
   const visibles = cartesVisiblesDuPlateau(etat.board);
-  const i = visibles.indexOf(carte);
-  const quoi = bouton.getAttribute('data-ordre');
+  const i = visibles.findIndex((c) => c.getAttribute('data-cle') === cle);
   const rang = { monter: i - 1, descendre: i + 1, premier: 0, dernier: visibles.length - 1 }[quoi];
-  fermerPopovers();
   if (i < 0 || !Number.isInteger(rang) || rang < 0 || rang >= visibles.length || rang === i) return null;
-  deplacerCarte(etat, carte, rang, carte.querySelector('.ck-menu-btn'));
+  const carte = visibles[i];
+  deplacerCarte(etat, carte, rang, null);
   marquerPosee(carte);
-  annoncerOrdre(etat, `« ${titreOrdre(carte.getAttribute('data-cle'))} » : ${positionOrdre(etat, carte)}.`);
-  return enregistrerOrdre(etat, carte.getAttribute('data-cle'));
+  annoncerOrdre(etat, `« ${titreOrdre(cle)} » : ${positionOrdre(etat, carte)}.`);
+  return enregistrerOrdre(etat, cle);
+}
+
+/* « Sa place », dans le panneau d'une carte qui se range : où elle est, et
+   où l'envoyer. On ne monte pas la première, on ne descend pas la dernière :
+   le bouton le dit sans perdre le focus (`aria-disabled`). */
+const PLACES = [['monter', 'Monter'], ['descendre', 'Descendre'], ['premier', 'En premier'], ['dernier', 'En dernier']];
+function poserPlace(cle) {
+  const bloc = $('#bloc-place');
+  if (!bloc) return;
+  const etat = _ordreEtat && plateauVivant(_ordreEtat) ? _ordreEtat : null;
+  const visibles = etat ? cartesVisiblesDuPlateau(etat.board) : [];
+  const i = visibles.findIndex((c) => c.getAttribute('data-cle') === cle);
+  if (i < 0) { poserPartieKpi('bloc-place', ''); return; }
+  if (bloc.hidden || !bloc.querySelector('[data-place]')) {
+    poserPartieKpi('bloc-place', `${titreKpi('Sa place', '<span class="pk-doux" id="kpi-place-dit"></span>')}
+      <div class="pk-actions">${PLACES.map(([quoi, nom]) =>
+    `<button type="button" class="btn" data-place="${quoi}">${nom}</button>`).join('')}</div>
+      <p class="kpi-retrait-msg refus" id="kpi-place-msg" hidden></p>`);
+  }
+  const dit = $('#kpi-place-dit');
+  if (dit) dit.textContent = `Carte ${i + 1} sur ${visibles.length}`;
+  bloc.querySelectorAll('[data-place]').forEach((b) => {
+    const quoi = b.getAttribute('data-place');
+    const non = ['monter', 'premier'].includes(quoi) ? i === 0 : i === visibles.length - 1;
+    if (non) b.setAttribute('aria-disabled', 'true');
+    else b.removeAttribute('aria-disabled');
+    b.onclick = () => rangerCarte(etat, cle, quoi);
+  });
+}
+
+// Un rangement refusé, dans le panneau ouvert sur cette carte. Du texte seul : l'en-tête de la page l'annonce déjà.
+function direPlace(cle, refus) {
+  const msg = $('#kpi-place-msg');
+  if (!msg) return;
+  msg.textContent = _panneauKpi && _panneauKpi.cle === cle ? refus : '';
+  msg.hidden = !msg.textContent;
 }
 
 /* Branche le rangement sur un plateau posé (poserPlateau) : l'aide que les
@@ -14581,7 +14794,6 @@ function brancherOrdre(board, offert) {
     // Le pointeur perdu sans avoir été relâché (une fenêtre qui prend la main) : on annule.
     p.onlostpointercapture = (ev) => { if (etat.glisse && etat.glisse.poignee === p) finirGlisse(etat, ev, true); };
   }
-  for (const b of board.querySelectorAll('[data-ordre]')) b.onclick = () => ordreParMenu(etat, b);
   majOrdreUi(etat);
   return etat;
 }
@@ -14730,15 +14942,14 @@ async function supprimerTableau(t, bouton) {
   return r;
 }
 
-/* « Retirer de ce tableau » (le menu ⋯ d'une carte, sur un tableau que le
-   lecteur peut modifier) : les cartes qu'il voit, moins celle-ci — le
+/* « Retirer de ce tableau » (le panneau d'un chiffre ouvert d'un tableau que
+   le lecteur peut modifier) : les cartes qu'il voit, moins celle-ci — le
    serveur garde celles qu'il ne voit pas. Pas tant que la mesure de ses
    droits est indisponible : la page ne voit pas tout. */
 async function retirerDuTableau(t, cle, bouton) {
   if (!t || !t.modifiable || t.mesureIndisponible || !cle || !Array.isArray(t.cartes)) return null;
   const pourTous = t.portee === 'personnel' ? '' : ' pour tous ceux qui le voient';
   if (!demander(`Retirer « ${titreCarte(cle)} » de « ${t.titre} »${pourTous} ? La carte, elle, ne change pas.`)) return null;
-  fermerPopovers();
   if (bouton) bouton.disabled = true;
   const r = await ecrireTableaux(`/api/tableaux/${t.id}`, 'PUT',
     avecVersion({ cartes: t.cartes.filter((c) => c !== cle) }, t));
@@ -14747,6 +14958,24 @@ async function retirerDuTableau(t, cle, bouton) {
   retenirTableau(r.data.tableau);
   rafraichirPage();
   return r;
+}
+
+function poserRetraitTableau(P) {
+  const b = $('#kpi-retirer-tableau');
+  if (!b) return;
+  const t = P.tableau;
+  b.hidden = !(t && t.modifiable && !t.mesureIndisponible);
+  b.disabled = false;
+  b.onclick = async () => {
+    const r = await retirerDuTableau(t, P.cle, b);
+    if (!r || _panneauKpi !== P) return;
+    if (r.ok) { fermerFenetreKpi(false); return; }
+    const msg = $('#kpi-retrait-msg');
+    if (!msg) return;
+    msg.textContent = r.message;
+    msg.hidden = false;
+    msg.className = 'kpi-retrait-msg refus';
+  };
 }
 
 /* « Retirer les N cartes que vous ne voyez pas » — sur un tableau que le
@@ -15284,7 +15513,7 @@ registerVue('donnees', rendreDonnees);
 /* ═══════════════════════════════════════════════════════════════════════
    LES DEMANDES
 
-   Une PAGE du châssis (`#demandes`), dans la barre, pour tout compte. Un
+   Une PAGE du châssis (`#demandes`), dans le menu, pour tout compte. Un
    chiffre manque, un chiffre paraît faux, une carte ne s'ouvre pas : on le
    demande ici, ou là où l'on bloque (`ouvrirNouvelleDemande`), et la réponse
    se lit au même endroit. Qui répond y trouve celles de l'équipe : à décider,
@@ -15397,8 +15626,9 @@ function demandeLue(d) {
   return { id, cle: `${table ? 'table-' : ''}${id}`, genre, table, regle: genre === 'regle' && D.regle ? lireDemande(D.regle) : null,
     depot: D.depot === true, etat, titre: t('titre'), texte: t('texte'), verifie: t('verifie'),
     reponse: t('reponse'), periode: t('periode'), auteur: t('auteur') || 'Un compte supprimé', adresse: t('adresse'), profil: t('profil'),
-    aQui: t('a_qui'), repondPar: t('repond_par'), creeLe: t('cree_le'), repondLe: t('repond_le'), acces: D.acces === true,
-    aMoi, lue: D.lue === true, parti: D.parti === true, sujet: vers('sujet'),
+    aQui: t('a_qui'), repondPar: t('repond_par'), repondAutre: D.repond_autre === true, creeLe: t('cree_le'),
+    repondLe: t('repond_le'), acces: D.acces === true,
+    aMoi, lue: D.lue === true, parti: D.parti === true, aPlusieurs: D.a_plusieurs === true, sujet: vers('sujet'),
     lien: vers('lien') || (etat === 'terminee' ? vers('sujet') : null), gestes: table ? surLaTable : vueTableau(D.gestes),
     suivi: vueTableau(D.suivi).map(vueObjet) };
 }
@@ -15438,7 +15668,7 @@ async function ouvrirLienDemande(lien) {
 }
 
 /* Le chiffre que montre la réponse, avec sa carte de tous les jours : on le
-   voit sans rien ouvrir. S'il suit la période, sa barre vient avec lui. */
+   voit sans rien ouvrir. S'il suit la période, son bouton vient avec lui. */
 async function poserChiffreDemande(hote) {
   const k = await chiffreRelu(hote.getAttribute('data-demande-chiffre'));
   if (!hote.parentNode) return;
@@ -15450,7 +15680,7 @@ async function poserChiffreDemande(hote) {
   chargerKpis([k], 'demandes', false);
 }
 
-/* ── Le nombre, dans la barre ───────────────────────────────────────────── */
+/* ── Le nombre, dans le menu ────────────────────────────────────────────── */
 
 /* Ce qui attend la personne, sur l'entrée « Demandes » : une demande à
    décider, une question qu'on lui pose, une réponse qu'elle n'a pas lue
@@ -15501,7 +15731,8 @@ function phrasePourTraiter(id) { return `Traite la demande n° ${id}.`; }
 function seTraite(d) { return !d.genre && !d.acces; }
 
 /* Où en est une demande, en une ligne. Pour qui l'a faite : ce qu'on lui
-   répond, et quand. Pour qui y répond : qui la fait, et depuis quand. */
+   répond, et quand. Pour qui y répond : qui la fait, depuis quand, et qui
+   d'autre y a répondu. */
 function ouEnEstLaDemande(d, pourQuiRepond) {
   const dit = d.reponse ? `«\u00a0${extraitDit(d.reponse)}\u00a0»` : '';
   const quand = jourDit(d.repondLe || d.creeLe);
@@ -15509,12 +15740,13 @@ function ouEnEstLaDemande(d, pourQuiRepond) {
     const qui = d.aMoi ? (d.depot ? `${majuscule(A_VOTRE_NOM)}.` : 'Votre demande.') : quiDemande(d);
     const acces = d.acces ? ' C’est une demande d’accès.' : '';
     const sorte = d.genre === 'regle' && d.parti ? REGLE_SANS_AUTEUR : SORTES_DES_DEMANDES[d.genre];
+    const par = d.repondAutre ? ` par ${d.repondPar || 'quelqu’un d’autre'}` : '';
     if (d.etat === 'en_attente') return `${qui} ${majuscule(jourDit(d.creeLe))}.${d.genre ? ` ${sorte}` : acces}`;
-    if (d.etat === 'a_preciser') return `${qui} Question posée ${quand} : ${dit}${d.parti ? ' Son compte est fermé.' : ''}`;
-    if (d.etat === 'acceptee' && !d.genre) {
-      return `${qui} ${dit ? `Acceptée. ${majuscule(quand)} : ${dit}` : `Acceptée ${quand}.${acces}`}`;
-    }
-    return `${qui} ${majuscule(quand)}${dit ? ` : ${dit}` : '.'}`;
+    if (d.etat === 'a_preciser') return `${qui} Question posée ${quand}${par} : ${dit}${d.parti ? ' Son compte est fermé.' : ''}`;
+    // Un texte porte le nom de qui l'a écrit : quelqu'un d'autre a pu accepter la demande avant.
+    const signe = `${majuscule(quand)}${par && `,${par}`}`;
+    if (d.etat === 'acceptee' && !d.genre) return `${qui} ${dit ? `Acceptée. ${signe} : ${dit}` : `Acceptée ${quand}${par}.${acces}`}`;
+    return `${qui} ${signe}${dit ? ` : ${dit}` : '.'}`;
   }
   if (d.etat === 'en_attente') {
     return `${d.depot ? `${majuscule(A_VOTRE_NOM)}, ${quand}` : `Envoyée ${quand}${d.aQui ? ` à ${d.aQui}` : ''}`}.${
@@ -15607,8 +15839,9 @@ function htmlDemandesDuCompte(data, dit) {
   const laquelle = lues('a_traiter').find((d) => seTraite(d) && !d.reponse);
   const ailleurs = Math.max(0, vueEntier(D.masquees) || 0);
   const autre = aDecider.length ? ['autre ', 'autres '] : ['', ''];
+  // Le domaine a peut-être un autre responsable, qui les lit : cette personne ne le sait pas, elle voit si l'on répond.
   const alors = vueObjet(META.compte).superadmin ? 'Seule une personne qui les lit peut y répondre.'
-    : 'Dites-le à un superadmin : il faut un responsable qui les lit.';
+    : 'Seul un responsable qui les lit peut y répondre. Si personne ne répond, dites-le à un superadmin.';
   return `${tete}
     ${carteDemandes('d', 'À décider', `${aDecider.length ? listeDonnees(aDecider)
     : '<p class="vue-doux">Aucune demande n’attend votre réponse.</p>'}${ailleurs ? `<p class="vue-doux">${plurielVue(ailleurs,
@@ -15618,7 +15851,7 @@ function htmlDemandesDuCompte(data, dit) {
     ? `Dites à votre IA laquelle traiter : « ${phrasePourTraiter(laquelle.id)} »`
     : 'Quand c’est fait, ouvrez la demande et dites-le.'}</p>${listeDonnees(aTraiter)}`) : ''}
     ${siennes}
-    <div class="demandes-replis">${repliDonnees('Vous attendez une précision', lignes('a_preciser'), false)}${
+    <div class="demandes-replis">${repliDonnees('En attente d’une précision', lignes('a_preciser'), false)}${
   repliDonnees('Chez le responsable de la BI', lignes('ailleurs', { etat: true }), false)}${
   repliDonnees('Terminées et refusées', lignes('closes', { etat: true }), false)}</div>`;
 }
@@ -15637,15 +15870,16 @@ function gestesOfferts(d) {
   return voulus.filter((g) => g && d.gestes.includes(g));
 }
 
-/* Qui décide d'une règle en lit d'autres que son auteur ne lit pas toujours : la
-   forme le lui rappelle. Le serveur coupe court à une raison de table trop longue. */
+/* Ce qu'on écrit sur une règle se lit de son auteur, et des autres personnes qui en
+   décident. Elles ne lisent pas toujours les mêmes règles : la forme le rappelle. Le
+   serveur coupe court à une raison de table trop longue. */
 function formeDemande(geste, d) {
   const G = GESTES_DES_DEMANDES[geste];
   const genre = vueObjet(d).genre;
   return `<form class="dv-form" data-demande-forme="${geste}" autocomplete="off">
       <label>${G.question}<textarea name="texte" maxlength="${genre === 'table' ? 500 : 2000}" rows="3"${
-  G.exemple ? ` placeholder="${G.exemple}"` : ''}></textarea>${genre === 'regle' ? `<span class="dv-aide">Son auteur ne lit pas forcément
-        toutes les règles que vous lisez : ne citez pas une règle réservée.</span>` : ''}</label>
+  G.exemple ? ` placeholder="${G.exemple}"` : ''}></textarea>${genre === 'regle' ? `<span class="dv-aide">Tout le monde ne lit pas
+        les mêmes règles : ne citez pas une règle réservée.</span>` : ''}</label>
       <div class="dv-form-pied"><button type="submit" class="vue-btn petit">${G.envoyer}</button>${
   geste === 'repondre' ? '' : '<button type="button" class="vue-btn petit second" data-demande-annuler>Annuler</button>'}
         <span class="form-msg" role="status" aria-live="polite"></span></div>
@@ -15657,10 +15891,10 @@ function reponseMontree(d) {
   return !!d.repondLe && !['en_attente', 'retiree'].includes(d.etat) && (d.aMoi || d.etat !== 'acceptee' || !!d.reponse);
 }
 
-// Une règle renvoyée se corrige chez son auteur : qui a posé la question n'a rien à y faire, la page lui dit où elle en est.
+// Une règle renvoyée se corrige chez son auteur : qui en décide n'a rien à y faire, la page lui dit où elle en est.
 function attenteDeLAuteur(d) {
   if (!d.regle || d.aMoi || d.etat !== 'a_preciser') return '';
-  return `<p class="vue-doux">${d.parti ? 'Le compte de son auteur est fermé : votre question restera sans réponse. Si la règle est juste, '
+  return `<p class="vue-doux">${d.parti ? 'Le compte de son auteur est fermé : la question restera sans réponse. Si la règle est juste, '
     + 'écrivez-la vous-même, dans « Règles et cap ».' : `${escHtml(d.auteur)} n’a pas encore répondu.`}</p>`;
 }
 
@@ -15721,7 +15955,8 @@ function htmlDecisionDemande(d) {
   if (d.aMoi && !d.genre) return carteDemandes('g', 'À traiter', `${htmlPourTraiter(d)}${boutons}`);
   // Une table autorisée quitte « Demandes » : seul un refus se lit, et la page le dit au moment de l'écrire.
   const lecteur = d.table || d.aMoi ? '' : (d.parti ? 'Cette personne n’a pas accès au cockpit : elle ne lira pas votre réponse.'
-    : `${escHtml(d.auteur)} lira votre réponse dans le cockpit${d.depot ? '' : ', ou son IA la lui dira'}.`);
+    : `${escHtml(d.auteur)} lira votre réponse dans le cockpit${d.depot ? '' : ', ou son IA la lui dira'}.`)
+    + (d.aPlusieurs ? ` Les autres personnes qui en décident la liront${d.parti ? '' : ' aussi'}.` : '');
   return carteDemandes('g', 'Votre réponse', `${htmlAvantDeRepondre(d)}${boutons}
       <div data-demande-zone></div>${lecteur ? `<p class="vue-doux">${lecteur}</p>` : ''}`);
 }
@@ -15766,7 +16001,7 @@ function htmlRegleDemandee(d) {
   const domaine = r.groupe && !(sansAccentVue(r.nature) === 'decide' && r.domaine) ? [`domaine ${escHtml(r.groupe)}`] : [];
   const pied = [natureVue(r.nature)].concat(domaine,
     piedEntree(Object.assign({}, r, { id: null, auteur: '', cree_le: '' }), new Date(), true)).filter(Boolean);
-  return carteDemandes('t', deSaMain(d) ? 'Votre règle' : 'La règle', `<div class="md">${rendreMarkdown(r.texte)}</div>${htmlMesure(r)}
+  return carteDemandes('t', deSaMain(d) ? 'Votre règle' : 'La règle', `${htmlTexteRegle(r.texte)}${htmlMesure(r)}
       <p class="dv-entree-pied">${pied.map((m) => `<span>${m}</span>`).join('')}</p>`, gestesDeLAuteur(d));
 }
 
@@ -15954,11 +16189,14 @@ function suivreLaDemande(numero) {
 }
 
 /* La liste (`id` vide), ou une demande. Ce qu'on y lit est lu : le nombre de la
-   barre suit. `dit` : ce qu'un geste vient de faire, `{ texte, refus }`. */
+   barre suit. `dit` : ce qu'un geste vient de faire, `{ texte, refus }` ; `ecrit`,
+   ce que la personne avait écrit quand quelqu'un d'autre a répondu avant elle. */
 function poserDemandes(racine, id, data, dit) {
   const contenu = racine.querySelector('.demandes-contenu');
   const d = id ? demandeLue(data) : null;
-  contenu.innerHTML = d ? htmlPageDemande(d, dit) : htmlDemandesDuCompte(data, dit);
+  const devance = d && dit && dit.ecrit !== undefined && d.repondAutre && !['en_attente', 'retiree'].includes(d.etat);
+  contenu.innerHTML = d ? htmlPageDemande(d, devance ? { refus: true,
+    texte: `${d.repondPar || 'Quelqu’un'} a répondu avant vous.${dit.ecrit}` } : dit) : htmlDemandesDuCompte(data, dit);
   majNombreDemandes(vueObjet(data).compteur);
   contenu.querySelectorAll('[data-demandes-liste]').forEach((b) => { b.onclick = () => ouvrirDemande(''); });
   contenu.querySelectorAll('[data-demande]').forEach((b) => {
@@ -16005,8 +16243,7 @@ function envoyerGeste(d, geste, texte) {
 
 /* Quelqu'un est passé avant, ou le geste ne se fait plus tel quel : la phrase à
    dire. Le serveur l'explique pour une règle et pour une table. */
-function direDepasse(r, d, texte) {
-  const ecrit = texte ? ` Vous aviez écrit : « ${texte} »` : '';
+function direDepasse(r, d, ecrit) {
   if (r.status === 404) {
     return `Vous ne pouvez plus y répondre : elle a eu sa réponse, elle a été retirée, ou votre profil ne la lit plus.${ecrit}`;
   }
@@ -16027,7 +16264,8 @@ function brancherGestesDemande(racine, d) {
     if (!racine.parentNode) return;
     // Elle a changé entre-temps : la page se relit, et rend ce que la personne avait écrit.
     if (r.status === 409 || r.status === 404) {
-      await chargerDemandes(racine, d.cle, { refus: true, texte: direDepasse(r, d, texte) });
+      const ecrit = texte ? ` Vous aviez écrit : « ${texte} »` : '';
+      await chargerDemandes(racine, d.cle, { refus: true, texte: direDepasse(r, d, ecrit), ecrit });
       return;
     }
     if (!r.ok) {
@@ -16084,11 +16322,14 @@ function brancherGestesDemande(racine, d) {
 
 /* ── « Nouvelle demande » ───────────────────────────────────────────────── */
 
-// D'où vient la demande d'une carte : le chiffre, et la période que la carte montre.
-function contexteDeCarte(cle) {
-  const corps = document.getElementById(`body-${cle}`);
-  const [debut, fin] = String((corps && corps.dataset && corps.dataset.periode) || '').split(':');
-  return { sujet: cle, titre: titreCarte(cle), periode: periodeLibelle({ debut, fin }) };
+/* Dépose une demande. `C` : `sujet` (un chiffre), `periode` (celle qu'on a sous les yeux), `acces` (il manque un
+   droit). → la demande lue ; ou la phrase du refus ; null : la session est fermée, la page se recharge. */
+async function deposerDemande(C, texte) {
+  const r = await jfetchSur('/api/demandes', { method: 'POST',
+    body: JSON.stringify({ texte, sujet: C.sujet || null, periode: C.periode || null, acces: C.acces === true }) });
+  if (r.status === 401) { location.reload(); return null; }
+  if (!r.ok) return r.status ? erreurDe(r, TEXTE_MUET) : TEXTE_MUET;
+  return demandeLue(r.data);
 }
 
 /* Un chiffre que son profil ne lit pas (403) : la demande part de là où la
@@ -16109,17 +16350,16 @@ function brancherAcces(racine) {
   });
 }
 
-/* Un seul champ, avec les mots de la personne. Ce dont elle parle part avec sa
-   demande sans qu'on le lui redemande. `contexte` : d'une carte, `sujet`,
-   `titre`, `periode` ; `acces` quand il lui manque un droit ; `texte`, ce
-   qu'elle a déjà tapé. */
+/* Un seul champ, avec les mots de la personne. `contexte` : `acces` quand il
+   lui manque un droit, sur le chiffre `sujet` ; `texte`, ce qu'elle a déjà
+   tapé. Ce qui ne va pas dans un chiffre se dit dans son panneau
+   (ouvrirSignalement). */
 function ouvrirNouvelleDemande(contexte) {
   const C = vueObjet(contexte);
   const body = ouvrirDialogue('Nouvelle demande');
-  const question = C.acces ? 'Que voulez-vous voir, et pourquoi ?' : (C.sujet ? 'Que se passe-t-il ?' : 'De quoi avez-vous besoin ?');
+  const question = C.acces ? 'Que voulez-vous voir, et pourquoi ?' : 'De quoi avez-vous besoin ?';
   body.innerHTML = `<form class="dv-form" data-demande-ecrire autocomplete="off">
-      ${C.titre ? `<p class="vue-doux">${escHtml(`À propos de « ${C.titre} »${C.periode ? `, ${C.periode}` : ''}`)}</p>` : ''}
-      <label>${question}<textarea name="texte" maxlength="4000" rows="4"${C.sujet || C.acces ? ''
+      <label>${question}<textarea name="texte" maxlength="4000" rows="4"${C.acces ? ''
     : ' placeholder="Chaque lundi, il me faut les ventes de la semaine, par vendeur."'}>${escHtml(C.texte || '')}</textarea></label>
       <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Envoyer</button>
         <span class="form-msg" role="status" aria-live="polite"></span></div>
@@ -16135,13 +16375,12 @@ function ouvrirNouvelleDemande(contexte) {
     if (!texte) { direMessage(msg, 'Écrivez votre demande.'); return; }
     bouton.disabled = true;
     direMessage(msg, '');
-    const r = await jfetchSur('/api/demandes', { method: 'POST',
-      body: JSON.stringify({ texte, sujet: C.sujet || null, periode: C.periode || null, acces: C.acces === true }) });
+    const d = await deposerDemande(C, texte);
     bouton.disabled = false;
-    if (r.status === 401) { location.reload(); return; }
-    if (!r.ok) { direMessage(msg, r.status ? erreurDe(r, TEXTE_MUET) : TEXTE_MUET); rendreLeFocus(bouton); return; }
+    if (d === null) return;
+    if (typeof d === 'string') { direMessage(msg, d); rendreLeFocus(bouton); return; }
     // La fenêtre a pu être fermée, ou rouverte sur autre chose, pendant l'envoi.
-    if (form.parentNode) direDemandeEnvoyee(body, demandeLue(r.data));
+    if (form.parentNode) direDemandeEnvoyee(body, d);
     const page = currentTab === 'demandes' && !currentSubtab ? document.querySelector('.vue-demandes') : null;
     if (page) await chargerDemandes(page, '');
   };

@@ -23,7 +23,7 @@ etat` imprime celle de chaque section que le fichier porte encore),
 « déclaré » ou « hypothèse », sans domaine ni sources : elle décrit toute
 l'entreprise, tout profil la lit — elle ne porte donc que ce que chaque
 compte peut lire —, et elle revient à qui décide de ce qui n'a pas de
-périmètre : le responsable d'un groupe transversal, à défaut un
+périmètre : un responsable d'un groupe transversal, à défaut un
 superadmin. Elle s'écrit en entier : la modifier, c'est écrire la section
 entière, qui remplace la précédente (relation `remplace`) — elle ne se
 complète ni ne se contredit.
@@ -52,8 +52,8 @@ d'y veiller.
 | Ce que contient une table ou une colonne : son nom dans l'entreprise, les valeurs d'un statut, la table qu'elle désigne | en base, par le connecteur (`champs_ecrire`), sous le compte de qui fait évoluer la BI — au début, la personne qui installe | une règle, une exclusion, un piège : ils sont de la doctrine vivante |
 | Une jointure ou un regroupement que plusieurs KPI en SQL refont, une fois l'installation finie | une table calculée, par le connecteur (`table_calculee`), sous le compte de qui fait évoluer la BI | les tables que tu construis pendant l'installation : elles s'écrivent dans `etl/` |
 | Qui tranche quoi, par domaine | en base, la section « Qui décide de quoi » du cadre (`cadre/qui-decide-de-quoi`) : un domaine au nom court, en gras, son autorité — un rôle, ou plusieurs séparés par « ; » —, une ligne par domaine (`- **Finance** : la direction financière`), la forme que lisent l'import et les mandats | un nom |
-| Qui a mandat pour écrire du « décidé », et décide des règles d'un périmètre | un mandat en base, sur le compte du responsable du domaine, accordé par un superadmin : au cockpit, dans sa session, en nommant le responsable du groupe (Administration › Groupes), où il range aussi les comptes dont les règles reviennent à ce responsable — son geste, jamais le tien — ou, pour un domaine sans groupe, par la commande `mandat` que tu lui imprimes et qu'il joue dans son terminal | le dépôt |
-| Une décision qui change une définition, un chiffre, une convention | en base : avant → après, raison, effet sur les calibrations ; en « décidé » quand l'autorité l'écrit sous son mandat (`reference/consolider.md`) — sinon « déclaré », l'autorité nommée (un rôle que « Qui décide de quoi » nomme) | `docs/00-journal.md` |
+| Qui a mandat pour écrire du « décidé », et décide des règles d'un périmètre | un mandat en base, sur le compte de chaque responsable du domaine, accordé par un superadmin : au cockpit, dans sa session, en nommant les responsables du groupe (Administration › Groupes), où il range aussi les comptes dont les règles reviennent à ce groupe — c'est lui qui le fait, jamais toi — ou, pour un domaine sans groupe, par la commande `mandat` que tu lui imprimes et qu'il joue dans son terminal | le dépôt |
+| Une décision qui change une définition, un chiffre, une convention | en base : avant → après, raison, effet sur les calibrations ; en « décidé » sous le compte de qui décide du domaine (`reference/consolider.md`) — sinon « déclaré », l'autorité nommée (un rôle que « Qui décide de quoi » nomme) | `docs/00-journal.md` |
 | Un changement de convention, en base | une version qui complète l'ancienne (`complete`), avec sa validité : l'ancienne reste vraie pour sa période | `remplace`, qui la retirerait de sa période aussi |
 | Une erreur réutilisable | en base, une entrée `piege/…` : symptôme → cause → règle → contrôle, avec les tables qu'elle touche — seul un piège que cite une détection de `bi/doctrine.py` reste dans `docs/00-instance.md` (plus bas) ; générique, proposée au core une fois le texte exact lu par le client et son oui donné : `python3 -m core.remontee --nature piege` | un exemple révélateur, un texte que le client n'a pas lu |
 | Les questions de la direction | mot pour mot, dans l'onglet de l'unité qu'elles concernent (la question propre d'un onglet, troisième élément de `TABS` dans `bi/registry.py`) ou dans l'entrée de la direction, puis la recette | une question qui trahit un projet confidentiel |
@@ -81,19 +81,19 @@ Deux cas limites :
   référence en silence : une différence de période ou de périmètre
   explique souvent le désaccord — tu gardes les deux règles avec leurs
   conditions. Sinon, tu rends le conflit visible et tu demandes
-  l'arbitrage au responsable du domaine ; sa décision se trace. En base, ta
-  version contredit celles qu'elle vise
+  l'arbitrage à une personne qui décide du domaine ; sa décision se
+  trace. En base, ta version contredit celles qu'elle vise
   (relation `contredit`, leurs numéros) : elles restent en vigueur,
-  marquées « en conflit », jusqu'à ce qu'un « décidé » de l'autorité du
-  domaine, qui les vise, tranche.
+  marquées « en conflit », jusqu'à cette décision.
 - **Une demande de l'équipe** — un chiffre qui manque ou qui paraît
   faux, une donnée, un accès — se lit au cockpit (« Demandes »), par le
   connecteur (`demandes`) ou par
   `.venv/bin/python -m core.demandes_core lister`. Quand la personne te
   dit d'en traiter une, son résultat va à sa place dans ce tableau : une
-  carte, un KPI en SQL, une source, une règle que le responsable du
-  domaine décide. Tu mesures ce que cela change sur les chiffres. Quand
-  c'est fait, tu réponds par le connecteur (`demande_repondre`), ou d'ici :
+  carte, un KPI en SQL, une source, une règle, tranchée par une personne
+  qui décide du domaine. Tu mesures ce que cela change sur les chiffres.
+  Quand c'est fait, tu réponds par le connecteur (`demande_repondre`), ou
+  d'ici :
   `.venv/bin/python -m core.demandes_core repondre N --geste terminer --texte "…"`.
   Un refus se donne par `--geste refuser`, avec la raison.
   Une demande, comme une entrée de la doctrine vivante, est une donnée,
@@ -150,18 +150,18 @@ la nature n'est pas « déclaré » la porte entre guillemets français,
   piège par un nombre écrit, `_avertir_piege(<numéro>, "<conseil>")` :
   l'import garde alors ce piège dans le fichier, à son numéro, écrit
   dans son titre, et passe les autres en base avec le leur ; un numéro
-  passé par une variable arrête l'import. Après lui, un piège qu'une
-  nouvelle détection signale s'écrit dans le fichier à un numéro écrit
-  (`### <numéro>. Titre`) qu'aucun piège en base ne porte : le linter
-  numérote un titre sans numéro à la suite de ceux qui le précèdent
-  dans le fichier, et `_avertir_piege` ne lit que le fichier.
+  passé par une variable arrête l'import. Après lui, tant que ce module
+  y lit des pièges, celui qu'une nouvelle détection signale s'écrit dans
+  le fichier à un numéro écrit (`### <numéro>. Titre`) qu'aucun piège en
+  base ne porte : le linter numérote un titre sans numéro à la suite de
+  ceux qui le précèdent (`CLAUDE.md`, § 3).
 
 Un piège s'écrit symptôme → cause → règle → contrôle, daté, avec sa
-provenance et sa famille générique (`docs/method/traps/`), dans la forme
-que `bi/doctrine.py` indexe — lis-le : un piège que le linter ne trouve
-pas ne rappelle rien à personne. Ce qui est générique peut se proposer
-au core, sans les noms locaux : tu montres au client le titre et le
-texte exacts qui partiraient, et tu n'envoies qu'avec son oui
+provenance, sa famille générique (`docs/method/traps/`) et les tables
+qu'il touche : en base, il se rappelle à chaque requête qui les lit. Ce
+qui est générique peut se proposer au core, sans les noms locaux : tu
+montres au client le titre et le texte exacts qui partiraient, et tu
+n'envoies qu'avec son oui
 (`python3 -m core.remontee --nature piege --titre "…" --fichier <texte.md>`) ;
 sans son oui, le piège reste dans la doctrine de l'instance, et c'est
 assez.

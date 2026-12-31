@@ -565,7 +565,7 @@ def _table(meta_db, dialect):
 
 def ensure_schema(conn_factory, meta_db=None, dialect="mysql"):
     for stmt in DDL_STATE[dialect]:
-        _exec(conn_factory, stmt.format(t=_table(meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_table(meta_db, dialect)))
 
 
 def save_state(conn_factory, valeurs, meta_db=None, dialect="mysql"):

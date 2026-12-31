@@ -169,7 +169,7 @@ _table_absente = db_core.table_absente
 def ensure_schema(conn_factory, meta_db=None, dialect="mysql", root=None):
     """Crée `licence_cles` si elle manque (idempotent)."""
     for stmt in DDL_CLES[dialect]:
-        _executer(conn_factory, stmt.format(t=_table(meta_db, dialect, root)))
+        db_core.creer_table(conn_factory, stmt.format(t=_table(meta_db, dialect, root)))
 
 
 def _cles_en_base(conn_factory, meta_db, dialect, root):

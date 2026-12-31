@@ -201,7 +201,7 @@ def assurer_schema(conn_factory, meta_db=None, dialect="mysql"):
     cours ou restée sans verdict (`tentee_le`, et `essais` : combien de
     suite)."""
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(t=_t(meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_t(meta_db, dialect)))
 
 
 def _lire(conn_factory, sql, params=None):

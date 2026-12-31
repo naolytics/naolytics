@@ -141,7 +141,7 @@ _table_absente = db_core.table_absente
 
 def ensure_schema(conn_factory, meta_db=None, dialect="mysql"):
     for stmt in DDL[dialect]:
-        _exec(conn_factory, stmt.format(t=_table(meta_db, dialect)))
+        db_core.creer_table(conn_factory, stmt.format(t=_table(meta_db, dialect)))
 
 
 # ── la config de l'instance ─────────────────────────────────────────────────

@@ -38,8 +38,8 @@ plus tard une valeur périmée fait autorité sans que personne ne sache qu'elle
    **piège** de la doctrine vivante, en base, avec les tables qu'il touche :
    le brief le nomme, la recherche le trouve, et une requête qui lit ces
    tables le rappelle (une hypothèse, non) ; seul un piège que cite une
-   détection de `bi/doctrine.py` reste dans `docs/00-instance.md`, que le
-   linter lit.
+   détection de `bi/doctrine.py` reste dans `docs/00-instance.md`, tant
+   que ce module y lit des pièges.
    Une connaissance positive rejoint sa définition ou sa règle. Un linter
    ne prouve pas à lui seul le réemploi du savoir métier. La source, la
    nature, la portée et la validité suivent la connaissance lors de ce
@@ -47,7 +47,7 @@ plus tard une valeur périmée fait autorité sans que personne ne sache qu'elle
    qui reste seulement dans une analyse sera réapprise au prochain usage.
 3. **Une décision prise ici rejoint les décisions de la doctrine vivante**,
    avec son autorité, sa provenance et sa date d'effet : en « décidé »,
-   écrite par l'autorité sous le mandat de son domaine ; depuis le dépôt,
+   écrite par qui décide du domaine ; depuis le dépôt,
    en « déclaré », l'autorité nommée par son rôle. Une recommandation de
    l'analyse n'est pas une décision ; une décision déjà prise n'a pas à être
    redemandée, mais sa trace doit rejoindre la référence commune.

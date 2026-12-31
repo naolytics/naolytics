@@ -6,6 +6,71 @@ Après `python3 -m core.sync sync`, l'agent exécute celles qui séparent
 l'ancienne version de la nouvelle, puis confirme : `python3 -m core.sync
 migrated`. Ce fichier ne s'édite pas ici.
 
+## 0.72.1
+
+### Migration
+
+La base ne change pas. Une entreprise qui a eu la 0.67.6 a déjà fait ce qui suit.
+
+- [ ] **Si l'instance crée elle-même des tables**
+      (`grep -rn "CREATE TABLE IF NOT EXISTS" etl/ bi/`) : remplacer
+      `cur.execute("CREATE TABLE IF NOT EXISTS …")` par
+      `db_core.creer_table(lambda: conn, "CREATE TABLE IF NOT EXISTS …")`, avec
+      `from core import db_core`. Dans `etl/meta.py`, `ensure_schema` devient
+      `for stmt in ddl(): db_core.creer_table(_c, stmt)`.
+      - Une étape qui supprime puis recrée une table à chaque passage échoue
+        encore pendant une sauvegarde. Si elle échoue chaque jour à la même
+        heure, la lancer à une autre.
+
+## 0.72.0
+
+### Migration
+
+La base ne change pas.
+
+- [ ] **Regarder chaque page de la BI**, sur un ordinateur, puis à la largeur d'un
+      téléphone. À corriger dans le code de l'instance :
+      - un cadre ou un fond posé autour d'une carte (`web/`) : le retirer ;
+      - un chiffre sans sa date, ou sans ce à quoi il se compare : son `subtitle`
+        se lit en morceaux séparés par « · ». La date d'abord
+        (« janv. → nov. 2026 »), puis « comparé à 2025 ».
+- [ ] **Si `web/instance.css` donne une couleur au menu** (`--rail-fond`) : la
+      déclarer sous `--menu-fond`, en clair et en sombre. `--rail-fond` n'est plus
+      lu. Sans elle, le menu prend `--bg` et la page `--panel`.
+- [ ] **Si le code de l'instance cite un nom retiré** : le remplacer ou l'enlever.
+      `grep -rnE "nav-portes|menu-barre|btn-icone|periode-(chip|perso|lab|resume)|remonterDelta|ck-delta-hote|periodeSaisir" web/`
+      ne doit rien trouver.
+
+## 0.69.1
+
+### Migration
+
+La base ne change pas. Si la mise en ligne échoue ou revient en arrière, les
+tables calculées déjà reconstruites restent telles quelles : elles repartent avec
+cette version, sans rien renommer ni supprimer.
+
+- [ ] **Si l'instance a écrit « Naolytics » dans ce que l'équipe lit**, dire
+      « le cockpit » ou « la BI » à la place :
+      - dans ses pages et ses documents
+        (`grep -rniI naolytics bi/ web/ docs/ --exclude-dir=method --exclude-dir=analyses`) ;
+      - dans la doctrine vivante (`.venv/bin/python -m core.doctrine_core
+        exporter` l'affiche en entier) : proposer la même entrée sans ce nom
+        (`ecrire … --relation remplace`). Elle change quand la personne qui en
+        décide l'accepte. Une entrée « décidé » se réécrit au cockpit ou dans
+        Claude, par qui décide de son domaine.
+
+## 0.69.0
+
+### Migration
+
+La base ne change pas.
+
+- [ ] **Si un domaine a deux personnes à sa tête** : dire au superadmin
+      qu'il peut maintenant cocher les deux (Administration › Groupes).
+      C'est à lui de le faire, au cockpit : tu ne le fais pas. Chacune lira
+      aussi les réponses déjà données aux règles de ce domaine que son profil
+      lit, même si l'une cite une règle qu'il ne lit pas.
+
 ## 0.68.0
 
 ### Migration
