@@ -1705,7 +1705,8 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
                              % (reprise["id"], LIBELLES_ETATS.get(reprise["etat"],
                                                                   reprise["etat"])))
     _plafond(conn_factory, auteur_id, quand, porte, **kw)
-    p = doctrine_core._valider(entree, porte, quand)          # les champs : pur, sans la base
+    # Les champs : pur, sans la base.
+    p = doctrine_core._valider(entree, porte, quand, court=True)
     if partage == "personnelle":
         if p["nature"] == "decide":
             raise ValueError("partage : une règle « décidé » engage tout son domaine, tu ne peux "
@@ -1728,6 +1729,16 @@ def demander(conn_factory, entree, compte, *, porte, partage, suite_de=None, ouv
                          "à faire : reprends-la (suite_de = %d), ou retire-la d'abord"
                          % (d["id"], LIBELLES_ETATS[d["etat"]], d["id"]))
     vues = en_vigueur_lues(conn_factory, p["ancre"], visible, **kw)
+    # Courte et claire, ou refusée. Ce qu'elle corrige — la règle qu'elle remplace ou
+    # contredit, la demande qu'elle reprend — en dit la borne s'il était plus long. Sans
+    # relation sur une ancre occupée, rien ne se juge encore : son auteur lit d'abord la
+    # règle en vigueur (`Confrontation`, plus bas), qui dira cette borne.
+    if p["relation"] or not vues:
+        corriges = [v for v in vues if p["relation"] in ("remplace", "contredit")
+                    and int(v["id"]) in p["remplace"]]
+        reprend = reprise and (reprise["entree"] or {})
+        doctrine_core.garder_sources_et_dates(p, corriges, reprend, porte)
+        doctrine_core.tenir_la_forme(p, corriges + ([reprend] if reprend else []), porte)
     # Un complément sans numéro s'ajoute à tout ce que son auteur lit sur l'ancre : la
     # DEMANDE en garde les numéros — qui décide lit ce qu'elle complète. L'entrée ne
     # les reçoit pas : une règle qui vise une version peut trancher un conflit, et ce

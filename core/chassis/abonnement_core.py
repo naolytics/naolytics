@@ -12,10 +12,11 @@ ce module n'est que le RELAIS des gestes du dirigeant vers le control plane,
 sous la clé de licence de l'instance (`telemetry_core.transport`) :
 
 - `etat()` : `GET /v1/abonnement` → si la licence est à l'abonnement, la
-  fin de l'essai, le prix par utilisateur, si le paiement en ligne est ouvert, l'abonnement (son
-  statut, le nombre d'utilisateurs prélevé, le montant, l'arrêt prévu, et
-  le jour du premier prélèvement tant que l'essai court) et le dernier
-  règlement ;
+  fin de l'essai, le prix par utilisateur, si le paiement en ligne est ouvert,
+  où écrire quand l'abonnement se prépare avec l'éditeur (`contact`),
+  l'abonnement (son statut, le nombre d'utilisateurs prélevé, le montant,
+  l'arrêt prévu, et le jour du premier prélèvement tant que l'essai court) et
+  le dernier règlement ;
 - `souscrire(personnes)` : `POST /v1/abonnement {"personnes"}` → la page de
   paiement (`a_payer` : son adresse — `PAGE_DE_PAIEMENT`, et rien
   d'autre —, le nombre d'utilisateurs, le montant, et le jour du
@@ -66,6 +67,13 @@ _JOUR = re.compile(r"\d{4}-\d{2}-\d{2}")
 PAGE_DE_PAIEMENT = re.compile(r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}"
                               r"(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,100}){0,5}/?"
                               r"\?_ptxn=txn_[a-z0-9]{1,64}")
+
+
+# La page où l'éditeur se joint, et sa FORME seule : en https, sur un nom de
+# domaine, sans requête ni fragment. La même règle au navigateur (core.js,
+# `PAGE_DE_CONTACT`).
+PAGE_DE_CONTACT = re.compile(r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}"
+                             r"(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,100}){0,5}/?")
 
 
 def _entier(v):
@@ -122,11 +130,14 @@ def _abonnement(a):
 def projeter_etat(corps):
     """La réponse de `GET /v1/abonnement`, sur sa forme."""
     corps = corps if isinstance(corps, dict) else {}
+    contact = corps.get("contact")
     return {"a_l_abonnement": corps.get("modele") == "abonnement",
             "essai_fin": _jour(corps.get("essai_fin")),
             "prix": _entier(corps.get("prix")),
             "devise": _texte(corps.get("devise"), 3) or "EUR",
             "paiement_en_ligne": corps.get("paiement_en_ligne") is True,
+            "contact": contact if isinstance(contact, str)
+            and PAGE_DE_CONTACT.fullmatch(contact) else None,
             "abonnement": _abonnement(corps.get("abonnement")),
             "derniere": _derniere(corps.get("derniere"))}
 

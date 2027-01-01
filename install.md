@@ -27,6 +27,11 @@ Lis l'offre du jour, et dis-la à la personne :
 curl -sS https://hub.naolytics.ai/offre
 ```
 
+Si l'adresse ne répond pas, dis ceci : « 30 jours d'essai sans carte bancaire.
+Contactez-nous pour une proposition adaptée à votre entreprise. L'IA et
+l'hébergement sont facturés séparément. » Et donne cette page :
+https://naolytics.ai/tarifs/. N'annonce aucun prix.
+
 ## Ce que tu dis à la personne
 
 - **Ce qui va se passer.** En une session, d'une heure environ : un dépôt git se
@@ -51,8 +56,8 @@ curl -sS https://hub.naolytics.ai/offre
   invite partent aussi.
 - **Le contrat de licence.** Donne-lui son adresse :
   https://github.com/naolytics/naolytics/blob/main/LICENCE.md. Chacun peut lire
-  le code. S'en servir demande une licence en cours : l'essai gratuit, puis
-  l'abonnement. À la fin de l'essai, sans abonnement, elle n'a plus le droit de
+  le code. S'en servir demande une licence en cours : l'essai gratuit, puis un
+  abonnement. À la fin de l'essai, sans abonnement, elle n'a plus le droit de
   s'en servir. Ses données restent à elle.
 
 ## Ce que tu obtiens d'elle

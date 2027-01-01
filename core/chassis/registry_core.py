@@ -43,11 +43,15 @@ SANS_SECTION = None
 # intercaler sans tout renuméroter.
 PAS_ORDRE = 10
 
-# Le plafond d'entrées de premier niveau. Au-delà, une navigation cesse
-# d'être un choix et devient une liste à lire — on regroupe (des unités sous
-# leur direction, des questions par famille) au lieu d'ajouter une septième
-# entrée.
+# Le plafond d'entrées de premier niveau, par groupe du menu. Au-delà, une
+# navigation cesse d'être un choix et devient une liste à lire — on regroupe
+# (des unités sous leur direction, des questions par famille) au lieu
+# d'ajouter une septième entrée.
 MAX_PORTES = 6
+# Une instance qui a plusieurs familles de portes les range sous des titres
+# (`groupe`, le cinquième élément d'une porte). Quatre au plus : le menu tient
+# à l'écran.
+MAX_GROUPES = 4
 
 # Le préfixe des KPI EN SQL (`kpi_sql_core.PREFIXE`) : `sql_<cle>` est la
 # clé servie d'un KPI défini par une requête en base. Un module ne la prend
@@ -216,7 +220,8 @@ def controler_portes(portes, tabs, outils=()):
 
     - les PORTES sont les domaines MÉTIER. Elles occupent la navigation, et
       leur nombre est plafonné : au-delà de six, une navigation cesse d'être
-      un choix et devient une liste à lire.
+      un choix et devient une liste à lire. Rangées par groupes (`groupe_de`),
+      elles se comptent groupe par groupe, et les groupes aussi.
     - les OUTILS décrivent l'instrument, pas l'activité — fiabilité des
       données, supervision de la synchronisation, monitoring. Ils vivent
       dans le menu de compte, avec le badge et les droits. Leur nombre n'est
@@ -228,12 +233,23 @@ def controler_portes(portes, tabs, outils=()):
     erreurs = []
     if not portes and not outils:
         return erreurs
-    if len(portes) > MAX_PORTES:
-        erreurs.append(
-            "%d entrées de premier niveau déclarées, le maximum est %d : "
-            "regroupe par famille de questions, ou range ce qui décrit "
-            "l'outil dans OUTILS plutôt que dans PORTES."
-            % (len(portes), MAX_PORTES))
+    par_groupe = {}
+    for p in portes:
+        par_groupe.setdefault(groupe_de(p), []).append(p)
+        if len(p) > 4 and p[4] is not None and groupe_de(p) is None:
+            erreurs.append(
+                "l'entrée « %s » : son groupe (le cinquième élément de PORTES) n'est "
+                "pas un titre — il est ignoré" % p[1])
+    for groupe, siennes in par_groupe.items():
+        if len(siennes) > MAX_PORTES:
+            erreurs.append(
+                "%d entrées de premier niveau déclarées%s, le maximum est %d : "
+                "regroupe par famille de questions, ou range ce qui décrit "
+                "l'outil dans OUTILS plutôt que dans PORTES."
+                % (len(siennes), " dans le groupe « %s »" % groupe if groupe else "", MAX_PORTES))
+    if len(par_groupe) > MAX_GROUPES:
+        erreurs.append("%d groupes de portes déclarés, le maximum est %d : réunis-en."
+                       % (len(par_groupe), MAX_GROUPES))
     connus = {t[0] for t in tabs}
     places, doublons = set(), []
     for entree in list(portes) + list(outils):
@@ -251,6 +267,17 @@ def controler_portes(portes, tabs, outils=()):
             "l'onglet « %s » n'est ni dans une porte ni dans les outils : il "
             "serait INVISIBLE, sans erreur." % tab)
     return erreurs
+
+
+def groupe_de(porte):
+    """Le titre du menu sous lequel une porte se range : le cinquième élément,
+    facultatif, de sa déclaration dans `PORTES` — `(clé, libellé, question,
+    [onglets], groupe)` —, une phrase non vide ; sinon None. Servi par
+    `/api/meta` (`portes[].groupe`) quand il est déclaré : le menu montre alors
+    les titres de l'instance, dans l'ordre de ses portes, à la place de « Vos
+    chiffres »."""
+    g = porte[4] if isinstance(porte, (tuple, list)) and len(porte) > 4 else None
+    return g.strip() if isinstance(g, str) and g.strip() else None
 
 
 def question_d_onglet(t):
@@ -461,7 +488,8 @@ def declarations_meta(portes=(), outils=(), variantes=(), couloirs=None):
         **registry_core.declarations_meta(PORTES, OUTILS, VARIANTES, COULOIRS)
     """
     return {
-        "portes": [{"key": p[0], "label": p[1], "question": p[2], "tabs": p[3]}
+        "portes": [dict({"key": p[0], "label": p[1], "question": p[2], "tabs": p[3]},
+                        **({"groupe": groupe_de(p)} if groupe_de(p) else {}))
                    for p in portes],
         "outils": [{"key": o[0], "label": o[1], "question": o[2], "tabs": o[3]}
                    for o in outils],

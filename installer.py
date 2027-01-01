@@ -21,7 +21,8 @@ Les étapes, dans cet ordre, chacune dite (`✓ …`) :
 2. l'accord du client sur le contrat de licence (`accord` : LICENCE.md, dans
    la version que `--licence-acceptee` nomme), et son invitation, ou le nom
    de l'entreprise et l'adresse de la personne responsable de la licence
-   (`qui`) ;
+   (`qui`). Si la page de son invitation montre des conditions particulières,
+   il les accepte aussi (`--conditions-acceptees <version>`) ;
 3. le dossier de l'instance : le dossier courant s'il peut la recevoir
    (`inventaire` en écrit la règle) — ce qu'il contient d'autre y reste,
    hors du dépôt —, sinon un sous-dossier `<instance>-bi`. Jamais le
@@ -681,7 +682,7 @@ def demander(control_plane, nom, email, etat):
     return etat["code"]
 
 
-def echanger(control_plane, code, contrat, email, etat):
+def echanger(control_plane, code, contrat, email, etat, conditions=None):
     """L'invitation contre la clé de licence. Rend la réponse du serveur,
     vérifiée, plus `cle` : la clé lue (`licence.lire`). La clé finit dans un
     fichier versionné, et l'identifiant nomme un dossier : rien ne s'écrit
@@ -689,11 +690,15 @@ def echanger(control_plane, code, contrat, email, etat):
     refus après elle dit que la reprise sur cet ordinateur reste possible.
     `contrat` : la version du contrat de licence que le client a acceptée ;
     `email` : l'adresse de la personne responsable de la licence, ou None si
-    Naolytics l'a déjà. Naolytics les enregistre, avec la date."""
+    Naolytics l'a déjà ; `conditions` : la version des conditions particulières
+    qu'il a acceptées, quand la page de son invitation en montre. Naolytics les
+    enregistre, avec la date."""
     reprend = "%s : sur cet ordinateur, l'échange reprend"
     corps = {"poste": cle_de_poste(code), "cle": "jwt", "licence_acceptee": contrat}
     if email:
         corps["email"] = email
+    if conditions:
+        corps["conditions_acceptees"] = conditions
     try:
         statut, inv = _poster("%s/v1/invitation/%s" % (control_plane, code), corps)
     except bundle.NetworkError as e:
@@ -712,6 +717,14 @@ def echanger(control_plane, code, contrat, email, etat):
     if statut == 403:
         raise Refus(erreur or "l'instance de cette invitation est révoquée",
                     "demande une nouvelle invitation à qui te l'a envoyée")
+    if statut == 422 and inv.get("conditions"):
+        version = str(inv["conditions"]).strip()[:10]
+        raise Refus("il manque l'accord du client sur les conditions particulières de son "
+                    "invitation, version %s%s"
+                    % (version, " (il a accepté la version %s)" % conditions if conditions else ""),
+                    "montre-lui celles que la page de l'invitation affiche en entier, et "
+                    "demande-lui s'il les accepte, sans les accepter à sa place ; avec son "
+                    "accord, relance en ajoutant --conditions-acceptees %s" % version)
     if statut == 422:
         raise Refus(erreur or "le serveur de Naolytics refuse l'adresse e-mail",
                     'demande au client l\'adresse e-mail de la personne responsable de la '
@@ -844,7 +857,8 @@ def installer(args, etat):
         _dire("✓ dossier de l'instance : %s%s" % (cible, _gardes(inv)))
     latest = verifier_copie(control_plane)                          # 4
     code = code or demander(control_plane, args.nom, args.email, etat)              # 5
-    invitation = echanger(control_plane, code, contrat, args.email, etat)
+    invitation = echanger(control_plane, code, contrat, args.email, etat,
+                          str(args.conditions_acceptees or "").strip()[:10] or None)
     if cible is None:
         cible = depart / ("%s-bi" % invitation["instance_id"])
         inv = inventaire(cible)
@@ -871,6 +885,9 @@ def main(argv=None):
                    help="l'adresse e-mail de la personne responsable de la licence")
     p.add_argument("--licence-acceptee", default=None, metavar="VERSION",
                    help="la version du contrat de licence (LICENCE.md) que le client a acceptée")
+    p.add_argument("--conditions-acceptees", default=None, metavar="VERSION",
+                   help="avec une invitation dont la page montre des conditions particulières : "
+                        "leur version, que le client a acceptée")
     p.add_argument("--dossier", default=None,
                    help="le dossier du dépôt (créé s'il manque ; ce qu'il contient déjà reste hors "
                         "du dépôt, et aucun de ces éléments ne doit avoir le nom d'un fichier de "

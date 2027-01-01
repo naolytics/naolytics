@@ -18,7 +18,9 @@ cockpit. Ce fichier ne porte que la navigation.
   périmètre, jamais au nom d'une personne —, `(clé, libellé, question,
   [onglets])` ; six au plus, regroupées
   au-delà. La question est celle de qui dirige l'unité ; une question de la
-  direction, mot pour mot, va à l'onglet de l'unité qu'elle concerne.
+  direction, mot pour mot, va à l'onglet de l'unité qu'elle concerne. Un
+  cinquième élément, facultatif, range la porte sous un titre du menu
+  (« Pilotage », « Activités ») : six portes par titre, quatre titres au plus.
 - `OUTILS` : ce qui décrit l'instrument (fiabilité des données, santé de
   la synchro) plutôt que l'activité ; rangés dans le menu du compte.
 - `VARIANTES`, `COULOIRS`, `TAB_NOTES` : facultatifs. Un couloir borne la

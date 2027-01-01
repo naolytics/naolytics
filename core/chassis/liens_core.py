@@ -37,7 +37,9 @@ MOT, TITRE, TEXTE = 0, 1, 2
 _COUPE = re.compile(r"\(|,|;|:| [—–-] | (?:par|selon|sur|depuis|vs|pour|dans|en) ")
 _FORMES = re.compile(r"[,;:/]| ou | et ")
 # La ligne que le cockpit ajoute à une règle écrite depuis un chiffre (`ecrireRegleKpi`, cards.js).
-_LIGNE = re.compile(r"^\s*Chiffre concerné\s*:(.+)$", re.I | re.M)
+# Sans jamais passer d'une ligne à l'autre : `\s` relirait toutes les lignes vides à chaque
+# ligne, et un texte qui n'est que vides tiendrait le serveur plusieurs secondes.
+_LIGNE = re.compile(r"^[^\S\n]*Chiffre concerné[^\S\n]*:(.+)$", re.I | re.M)
 
 
 def _sans_accents(texte):
@@ -59,15 +61,21 @@ def mots(texte):
 
 
 # Un mot qui ne dit rien seul : il ne compte pas parmi les mots pleins d'un titre.
-_VIDES = frozenset(mots(
-    "a ai au aux avec ce ces cet cette ci d dans de dernier derniere des du elle elles en est et "
+VIDES = frozenset(mots(
+    "a ai au aux avec c ce ces cet cette ci d dans de dernier derniere des du elle elles en est et "
     "eux il ils j je l la le les leur leurs lui m ma me mes mon n ne ni nos notre nous on ont ou "
     "par pas plus pour qu que qui quoi s sa sans se ses si son sont sous sur t ta te tes ton tous "
     "tout toute toutes un une vers vos votre vous y").split())
 
 
+def sans_les_chiffres_concernes(texte):
+    """Un texte sans ses lignes « Chiffre concerné : <titre> » : elles relient, sans rien dire.
+    Une ligne plus longue qu'un titre (190 caractères) est du texte : elle reste."""
+    return _LIGNE.sub(lambda m: "" if len(m.group(1)) <= 190 else m.group(), texte or "").strip()
+
+
 def _pleins(texte_en_mots):
-    return [m for m in texte_en_mots.split() if m not in _VIDES and not m.isdigit()]
+    return [m for m in texte_en_mots.split() if m not in VIDES and not m.isdigit()]
 
 
 def _debut(titre):

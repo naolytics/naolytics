@@ -647,7 +647,7 @@ s'écarte des défauts dérivés que pose le core, ceux de la grammaire
 (`--texte-2 --separateur --accent-fond --good-fond --warn-fond --bad-fond
 --warn-vif --page-fond --menu-fond --segment-fond --segment-actif --segment-ombre
 --ombre-carte --ombre-flottante --encre-sur-accent --rayon-carte
---rail-largeur`). Son sombre s'écrit sous DEUX sélecteurs identiques —
+--rail-largeur --bouton-fond --bouton-encre --bouton-survol --champ-filet`). Son sombre s'écrit sous DEUX sélecteurs identiques —
 `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) }`
 et `:root[data-theme="dark"]` — : le premier sert l'apparence Auto, le
 second le choix « Sombre » du menu du compte (`doctrine.theme` dans le
@@ -663,7 +663,9 @@ s'écrit dans `style.css`, `cards.js` ou `core.js` (hors du repli de
 **Ce qu'une personne regarde.** Les onglets se déclarent dans le dépôt :
 ils disent ce que l'entreprise regarde, à l'image de son organisation —
 une entrée par unité, ses onglets par équipe ou par périmètre, jamais au
-nom d'une personne —, et chaque question de la direction y a sa place.
+nom d'une personne —, et chaque question de la direction y a sa place. Des
+entrées nombreuses se rangent sous un titre du menu (« Pilotage »,
+« Activités »), le cinquième élément de `PORTES`.
 L'organisation que le cadre décrit fait foi : les entrées du cockpit
 (`PORTES`, `TABS`) la suivent ; « Qui décide de quoi » dit l'autorité de
 chaque domaine, pas la structure, et les groupes (§ 4) font de ces
@@ -876,7 +878,9 @@ encore les autres périodes.
   « · » : la date d'abord (« janv. → nov. 2026 »), puis « comparé à 2025 ».
   Une réserve (« règle personnelle », « provisoire », « estimation »,
   « données partielles ») et un avertissement (« ⚠ ») se lisent toujours sur
-  la carte. La phrase entière se lit dans le panneau ;
+  la carte. La phrase entière se lit sous « Détail et source », et dans le
+  panneau. L'écart en valeur (`delta_abs`, « +0,85 M€ ») se lit à côté de
+  l'évolution ;
 - un mois sans réel (le mois en cours, les mois à venir, un mois d'avant
   les premières données) n'entre pas : `reels(ctx, début, fin,
   disponibles)` donne les mois pleins de la période où la source a des

@@ -1011,12 +1011,12 @@ def _licence_lines(core, version):
     elif abonnement:
         lic = _LICENCE_FR.get(st, st) + ", " + abonnement
     else:
-        lic = _LICENCE_FR.get(st, st) + (f", période payée jusqu'au {fin}" if fin else "")
+        lic = _LICENCE_FR.get(st, st) + (f", période jusqu'au {fin}" if fin else "")
     p = [f"Licence d'utilisation : {lic}."]
     if st == "expiring":
         dernier = _dernier_jour(core["licence_expires"])
         p.append(("La clé de licence n'a pas été renouvelée" if abonnement
-                  else "La période payée est terminée")
+                  else "La période est terminée")
                  + " : sans nouvelle clé de licence, le cockpit, "
                  "l'accès de Claude et les calculs s'arrêtent après le "
                  f"{dernier or 'mois de grâce'}. Vos données restent les vôtres.")

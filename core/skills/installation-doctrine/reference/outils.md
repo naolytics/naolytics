@@ -284,7 +284,7 @@ python3 -m core.demo_core requete "SELECT …"  # une lecture, écrite en MySQL,
 | Commande | Ce qu'elle dit |
 |---|---|
 | `python3 -m core.sync status` | La version installée, la dernière connue, la licence (son statut, la fin de période, le dernier jour servi, la source de la clé), rien de retenu |
-| `python3 -m core.licence_core etat` | Le verdict de la licence, vérifié sur le poste sans réseau : l'instance, le niveau, la fin de la période, le dernier jour servi, la source de la clé — et, à l'abonnement, où il en est : l'essai gratuit et sa fin, l'abonnement à souscrire, en cours, ou un prélèvement en échec ; sortie 1 si elle est suspendue. Il lit aussi la base méta quand l'interpréteur a son pilote, et dit s'il l'a lue |
+| `python3 -m core.licence_core etat` | Le verdict de la licence, vérifié sur le poste sans réseau : l'instance, le niveau, la fin de la période, le dernier jour servi, la source de la clé — et, à l'abonnement, où il en est : l'essai gratuit et sa fin, l'essai terminé, l'abonnement en cours, ou un prélèvement en échec ; sortie 1 si elle est suspendue. Il lit aussi la base méta quand l'interpréteur a son pilote, et dit s'il l'a lue |
 | `python3 -m core.licence_core recuperer` | La clé courante de l'instance, demandée au control plane, vérifiée et écrite dans `.doctrine-licence` ; il imprime le commit à faire (la clé, et le marqueur s'il y a posé `instance_id`) ; sortie 1 si rien n'est venu |
 | `python3 -m core.sync sync` | La descente du core, avant chaque push sur `main` ; puis `python3 -m core.sync migrated` après les sections « Migration ». Sur `main`, elle demande aussi la clé courante au control plane : une clé renouvelée s'écrit dans `.doctrine-licence` et se commite à part (« licence : clé valable jusqu'au … ») |
 | `python3 -m core.gate check` | Rien de bloquant dans le travail en cours (`--staged` : ce que le crochet juge) |
@@ -309,11 +309,12 @@ les comptes, les lectures et les exports ne s'arrêtent jamais. Le chemin
 normal : tant que Naolytics tient le paiement pour à jour, la clé se
 renouvelle d'elle-même dans les trente jours avant la fin de la période
 — à l'abonnement, que l'abonnement soit payé ou non —, et la synchro ou
-`recuperer` la rapporte. À défaut, une clé délivrée par
-Naolytics, qu'un superadmin colle lui-même dans le cockpit — sur l'écran de
-la licence quand elle est suspendue, dans Administration › Licence sinon.
+`recuperer` la rapporte. À défaut, un superadmin la rétablit lui-même dans
+le cockpit — sur l'écran de la licence quand elle est suspendue, dans
+Administration › Licence sinon : il y suit ce que la page demande, ou y
+colle une clé délivrée par Naolytics.
 À l'abonnement, le verdict dit aussi où il en est — l'essai gratuit,
-l'abonnement à souscrire, en cours, un prélèvement en échec. Aucun de
+l'essai terminé, l'abonnement en cours, un prélèvement en échec. Aucun de
 ces états ne coupe le logiciel ; le cockpit et tes outils les rappellent,
 et la licence (`core/LICENCE.md`) dit le droit de s'en servir.
 
@@ -592,7 +593,7 @@ règle s'écrit par une personne dont le profil les lit, sous son propre
 compte : tu ne choisis pas une autre adresse pour passer le refus.
 `ecrire --genre cadre` écrit une section du cadre : entière, à l'ancre
 de son titre (`cadre/<titre>`, qu'`etat` imprime), « déclaré » ou
-« hypothèse », sans `--domaine` ni `--sources`, vingt mille caractères au
+« hypothèse », sans `--domaine` ni `--sources`, cinq mille caractères au
 plus ; la modifier, c'est l'écrire de nouveau en entier, `--relation
 remplace` — elle ne se complète ni ne se contredit.
 `importer` montre son

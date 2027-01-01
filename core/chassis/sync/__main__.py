@@ -88,12 +88,12 @@ MARQUES_REFUS_REJEU = (SUSPENDUS, "licence suspendue, rejeu non lancé")
 # revient et qui voir quand elle ne revient pas.
 GESTES_LICENCE = {
     "expiring": ("`python3 -m core.sync sync`, sur main, rapporte la clé renouvelée et la "
-                 "commite ; si elle ne revient pas renouvelée, le client voit avec Naolytics "
-                 "avant le dernier jour"),
+                 "commite ; si elle ne revient pas renouvelée, le client ouvre Administration › "
+                 "Licence dans le cockpit, ou voit avec Naolytics, avant le dernier jour"),
     "expired": ("`python3 -m core.sync sync`, sur main, rapporte la clé renouvelée et la "
-                "commite ; si elle ne revient pas renouvelée, le client contacte Naolytics ; un "
-                "superadmin peut aussi coller la nouvelle clé sur l'écran de la licence du "
-                "cockpit"),
+                "commite ; si elle ne revient pas renouvelée, le client ouvre le cockpit, dont "
+                "l'écran de la licence dit quoi faire, ou contacte Naolytics ; un superadmin "
+                "peut y coller la nouvelle clé"),
     "revoked": ("seule une nouvelle clé de Naolytics rétablit le cockpit, le MCP et les "
                 "calculs : le client contacte Naolytics"),
     "unknown": ("un superadmin colle la clé de l'instance dans le cockpit (l'écran de la "

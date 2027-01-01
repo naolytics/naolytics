@@ -812,7 +812,8 @@ def decouper(data, debut, fin):
     """Une charge MENSUELLE réduite aux mois de (début, fin) — le miroir de la
     découpe du navigateur (`periodeDecouper`, core.js), clé pour clé :
     `labels`, `mois`, `infobulles`, les `values` de premier niveau (un
-    camembert : ses valeurs suivent ses libellés), `rows` (un tableau dont
+    camembert : ses valeurs suivent ses libellés), la `tete` d'un graphique
+    (ses `valeurs` et `contre`, un nombre par point), `rows` (un tableau dont
     `mois` suit les lignes ; une ligne sans mois reste, sauf une ligne TOTAL
     quand des mois sont retirés ou que la période commence avant le premier
     mois de la charge), les `values`/`etats`/`infobulles` des séries, les
@@ -843,6 +844,9 @@ def decouper(data, debut, fin):
     for cle in ("labels", "mois", "infobulles", "values", "rows"):
         if cle in out:
             out[cle] = pick(out[cle])
+    if isinstance(out.get("tete"), dict):
+        out["tete"] = dict(out["tete"], **{c: pick(out["tete"][c]) for c in ("valeurs", "contre")
+                                           if c in out["tete"]})
     if isinstance(out.get("series"), list):
         out["series"] = [dict(s, **{c: pick(s[c]) for c in ("values", "etats", "infobulles")
                                     if isinstance(s, dict) and c in s})

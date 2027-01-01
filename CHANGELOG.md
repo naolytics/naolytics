@@ -6,6 +6,63 @@ Après `python3 -m core.sync sync`, l'agent exécute celles qui séparent
 l'ancienne version de la nouvelle, puis confirme : `python3 -m core.sync
 migrated`. Ce fichier ne s'édite pas ici.
 
+## 0.75.0
+
+### Migration
+
+La base ne change pas.
+
+- [ ] **Si `grep "paie par utilisateur et par mois" README.md` trouve une ligne**
+      (un fichier du squelette, local) : dans « La licence », « Ensuite, il faut
+      souscrire l'abonnement pour continuer à utiliser Naolytics. Il se paie par
+      utilisateur et par mois, et se souscrit dans le cockpit (Administration ›
+      Licence), qui dit le prix et le nombre d'utilisateurs comptés. » devient
+      « Ensuite, il faut un abonnement pour continuer à utiliser Naolytics : le
+      cockpit dit comment (Administration › Licence). »
+
+## 0.74.0
+
+### Migration
+
+La base ne change pas.
+
+- [ ] **Regarder chaque page de la BI**, sur un ordinateur, puis à la largeur d'un
+      téléphone. À corriger dans le code de l'instance :
+      - une carte de `web/cartes/` qui garde ses petits textes ou ses cadres : la
+        redessiner avec les pièces du core, `chiffresEnLigneHtml` (`cards.js`),
+        `renderTable`, `renderChart`, `detailEtSourceHtml` et `phraseHtml`
+        (`core.js`). Leur commentaire, dans `core/web/`, dit comment les appeler ;
+      - un titre de carte trop long : ce qui le précise va après un tiret, la page
+        le montre à côté, en petit ;
+      - une explication (`EXPLICATION`, `theorie`) qui commence par un détail : le
+        panneau n'en montre d'abord que les premières phrases, 280 caractères
+        environ. L'essentiel va devant.
+- [ ] **Si `web/app.js` ou `web/cartes/` déclare un nom que le core déclare aussi**,
+      le renommer : sinon une carte s'affiche mal, sans erreur. Cette commande ne
+      doit rien trouver :
+      `cat web/app.js web/cartes/*.js core/web/core.js core/web/cards.js | grep -oE "^(async )?(function|const|let|class) +[A-Za-z_$][A-Za-z0-9_$]*" | awk '{print $NF}' | sort | uniq -d`
+- [ ] **Si le menu a beaucoup d'entrées** : les ranger sous un titre, le cinquième
+      élément de chaque porte dans `bi/registry.py`
+      (`("ventes", "Ventes", "Combien vend-on ?", ["ventes"], "Activités")`).
+
+## 0.73.0
+
+### Migration
+
+La base ne change pas, et aucune règle déjà écrite ne change.
+
+- [ ] **Faire raccourcir les règles les plus longues** (facultatif). Demander à
+      l'IA : « Quelles règles dépassent 800 caractères ? Propose-moi une version
+      courte de chacune, à côté de l'ancienne. »
+      `.venv/bin/python -m core.doctrine_core lire --json` les donne toutes.
+      - Lire avant de dire oui : la version courte garde les conditions, les
+        exceptions, les dates, les tables et les sources. Si vous décidez du
+        sujet, elle s'applique aussitôt ; sinon, elle attend dans « Demandes ».
+        L'ancien texte reste dans l'historique.
+      - Une règle qui se coupe en deux : écrire la nouvelle d'abord, avec les
+        sources et les dates de l'ancienne, puis raccourcir l'ancienne.
+      - 50 règles au plus par jour et par compte.
+
 ## 0.72.1
 
 ### Migration

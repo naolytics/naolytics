@@ -109,8 +109,10 @@ CE_QU_ELLE_ETABLIT = (
     "1. Elle ne contredit aucune règle en vigueur que tu lis, sauf celle qu'elle vise : son texte "
     "dit alors ce qu'elle y change. Les autres règles en vigueur sur son sujet sont ci-dessus : "
     "une fois acceptée, elle s'appliquerait en plus d'elles.",
-    "2. Elle se comprend seule : elle emploie les mots du vocabulaire en vigueur, et chaque "
-    "chiffre dit sa période, ce qu'il mesure et sa source.",
+    "2. Elle est courte et se comprend seule : son titre dit la règle, son texte ne garde que "
+    "l'utile, avec les mots du vocabulaire en vigueur ; chaque chiffre dit sa période, ce qu'il "
+    "mesure et sa source. Si elle en remplace une, elle n'en perd ni condition, ni exception, ni "
+    "date, ni table : sinon, dis ce qui manque.",
     "3. Sa nature est la bonne : une règle « mesuré » a une requête, et ce que cette requête "
     "constate est bien ce que dit le texte ; une règle « décidé » dit qui a décidé ; toute autre "
     "règle est « déclaré » ou « hypothèse ».",

@@ -71,6 +71,10 @@ CLES_GARDEES = 5
 SOURCES_POSE = ("telemetrie", "cockpit", "synchro")
 A_FAIRE = ("un superadmin colle une nouvelle clé sur l'écran de la licence du cockpit, ou `python3 "
            "-m core.licence_core recuperer`")
+# Quand la période attend un choix de l'entreprise (`contribution`), aucune clé
+# ne se colle : il se fait au cockpit, par un superadmin.
+A_FAIRE_AU_COCKPIT = ("un superadmin de l'entreprise ouvre le cockpit : l'écran de la licence lui "
+                      "dit quoi faire")
 RAISON_INTERNE = "vérification impossible : erreur interne du contrôle de licence"
 
 # La table SENSIBLE des clés posées (`db_core.TABLES_META_SENSIBLES`) :
@@ -218,7 +222,10 @@ def verdict(statut, info=None, source=None, raison=None, revoquee=False, instanc
     `"abonnement"` (`licence.etat_abonnement` : `etat`, `statut`,
     `essai_fin`, `jours_essai`, `prix`) — ce dont le cockpit tire son
     bandeau et l'agent son rappel. Il ne change ni `statut` ni `bloque` :
-    un essai terminé, un prélèvement en échec n'arrêtent rien."""
+    un essai terminé, un prélèvement en échec n'arrêtent rien. Quand elle
+    porte une CONTRIBUTION mensuelle, `"contribution"`
+    (`licence.etat_contribution` : `etat`, `statut`, `demande`), que seul un
+    superadmin lit (`pour_le_compte`)."""
     d = {"statut": statut, "bloque": statut not in licence.SERVIS,
          "instance_id": instance_id, "tier": None, "fin": None, "arret": None,
          "dernier_jour": None, "jours_restants": None, "format": None, "source": None,
@@ -233,6 +240,9 @@ def verdict(statut, info=None, source=None, raison=None, revoquee=False, instanc
         abonnement = licence.etat_abonnement(info.get("abonnement"), maintenant)
         if abonnement is not None:
             d["abonnement"] = abonnement
+        contribution = licence.etat_contribution(info.get("contribution"), maintenant)
+        if contribution is not None:
+            d["contribution"] = contribution
     return d
 
 
@@ -304,6 +314,8 @@ def _rejuge(dernier, maintenant=None):
         if isinstance(dernier.get("abonnement"), dict):
             # L'abonnement se rejuge avec : un essai gardé « en cours » se termine à son jour.
             info["abonnement"] = dernier["abonnement"]
+        if isinstance(dernier.get("contribution"), dict):
+            info["contribution"] = dernier["contribution"]
     except Exception:  # noqa: BLE001 — un verdict qu'on ne relit pas ne sert pas
         return verdict("unknown", raison=RAISON_INTERNE, instance_id=dernier.get("instance_id"),
                        maintenant=maintenant)
@@ -681,6 +693,12 @@ def _actualiser(racine, conn_factory, meta_db, dialect, ecrire_fichier, log, out
 
 # ── les refus ───────────────────────────────────────────────────────────────
 
+def _au_cockpit(d):
+    """Vrai quand la licence `d` repart d'un choix fait au cockpit, et non
+    d'une clé à coller : elle porte une contribution, et n'est pas révoquée."""
+    return bool(d.get("contribution")) and not d.get("revoquee")
+
+
 def exiger(root=None, conn_factory=None, meta_db=None, dialect=None):
     """Le refus d'une CLI qui écrit avec le core quand la licence bloque —
     le message du juge et le geste —, None sinon. L'appelant l'imprime sur
@@ -688,26 +706,35 @@ def exiger(root=None, conn_factory=None, meta_db=None, dialect=None):
     d = droit(root, conn_factory, meta_db, dialect)
     if not d.get("bloque"):
         return None
-    return "%s — à faire : %s" % (d.get("message"), A_FAIRE)
+    return "%s — à faire : %s" % (d.get("message"),
+                                  A_FAIRE_AU_COCKPIT if _au_cockpit(d) else A_FAIRE)
 
 
 def refus_mcp(d):
     """Le refus d'un outil MCP sous une licence qui bloque, pour l'agent : le
-    message du juge, à redire tel quel, sans contournement."""
+    message du juge, à redire tel quel, sans contournement. Quand la période
+    attend un choix de l'entreprise (`contribution`), il ne se fait qu'au
+    cockpit, par un superadmin : l'agent l'y envoie, sans dire lequel."""
+    d = d or {}
+    reprise = (A_FAIRE_AU_COCKPIT if _au_cockpit(d) else
+               "il faut une nouvelle clé de licence, collée par un superadmin de l'entreprise "
+               "sur l'écran de la licence du cockpit")
     return ("REFUS — %s. À faire : dis-le à l'utilisateur tel quel ; ne propose aucun "
-            "contournement ; pour reprendre, il faut une nouvelle clé de licence, collée par un "
-            "superadmin de l'entreprise sur l'écran de la licence du cockpit. Rien n'est "
-            "enregistré." % (d or {}).get("message"))
+            "contournement ; pour reprendre, %s. Rien n'est enregistré."
+            % (d.get("message"), reprise))
 
 
 def pour_le_compte(d, superadmin):
     """Le verdict tel qu'un COMPTE le lit — au cockpit (`/api/meta`,
     `/api/licence`) comme au MCP. Un prélèvement en échec est l'état d'un
     paiement : il se dit aux superadmins, qui seuls y peuvent quelque chose ;
-    tout autre compte lit un abonnement en cours. Rien d'autre ne change : ni
+    tout autre compte lit un abonnement en cours. Une contribution ne se dit
+    qu'à eux aussi : c'est leur choix. Rien d'autre ne change : ni
     `statut` ni `bloque` n'en dépendent, et l'essai terminé se dit à tous.
     Jamais d'exception."""
     try:
+        if not superadmin and "contribution" in d:
+            d = {k: v for k, v in d.items() if k != "contribution"}
         abonnement = d.get("abonnement")
         if superadmin or not isinstance(abonnement, dict) or abonnement.get("etat") != "en_echec":
             return d

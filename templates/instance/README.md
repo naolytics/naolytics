@@ -77,23 +77,25 @@ et elle ne se recopie nulle part ailleurs. Elle se vérifie sur place,
 sans réseau — le cockpit, le MCP, les tables calculées, le rejeu de
 calibration, le contrôle des KPI validés, celui des règles mesurées et
 le rapport de conformité tournent tant qu'elle court, puis un mois de
-grâce (`python3 -m core.licence_core etat`). Tant que Naolytics tient le
-paiement pour à jour, elle se renouvelle d'elle-même dans les trente
-jours avant la fin de la période, et la synchro la rapporte et la
-commite. Sans clé valable, ils s'arrêtent et le disent ; l'ETL et le
+grâce (`python3 -m core.licence_core etat`). Sauf accord particulier,
+elle se renouvelle d'elle-même dans les trente jours avant la fin de la
+période, tant que Naolytics tient le paiement pour à jour, et la synchro
+la rapporte et la commite. Sans clé valable, ils s'arrêtent et le disent ; l'ETL et le
 pré-calcul des chiffres continuent. L'entreprise garde ses données, ses
 fichiers et sa doctrine, lisibles et exportables, toujours.
 
+Ce que l'entreprise paie se lit et se décide dans le cockpit
+(Administration › Licence), par un superadmin : l'agent ne le fait jamais
+à sa place.
+
 À l'abonnement, l'instance commence par un essai gratuit. Ensuite, il
-faut souscrire l'abonnement pour continuer à utiliser Naolytics. Il se
-paie par utilisateur et par mois, et se souscrit dans le cockpit
-(Administration › Licence), qui dit le prix et le nombre d'utilisateurs
-comptés. Un utilisateur est une personne dont le compte est ouvert et
+faut un abonnement pour continuer à utiliser Naolytics : le cockpit dit
+comment. La clé se renouvelle d'elle-même, même sans abonnement : le
+logiciel ne se coupe pas, mais le contrat ne permet plus de s'en servir.
+Le cockpit le rappelle, et l'agent aussi. Quand le prix dépend du nombre
+d'utilisateurs, est comptée chaque personne dont le compte est ouvert et
 qui a choisi son mot de passe ; les comptes techniques, les agents et
-les connecteurs ne comptent pas (Administration › Comptes). La clé se
-renouvelle d'elle-même, même sans abonnement : le logiciel ne se coupe
-pas, mais le contrat ne permet plus de s'en servir. Le cockpit le
-rappelle, et l'agent aussi.
+les connecteurs ne comptent pas (Administration › Comptes).
 
 ## Où est quoi
 

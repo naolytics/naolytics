@@ -1088,6 +1088,10 @@ _LICENCE_SUSPENDUE = ("%s — à faire : dis-le au client tel quel, sans contour
 _LICENCE_A_RENOUVELER = ("%s — à faire : dis-le au client ; python3 -m core.sync sync, sur main, "
                          "récupère la clé renouvelée ; si elle ne l'est pas, le client voit avec "
                          "Naolytics avant le dernier jour.")
+# Quand la période attend un choix de l'entreprise, il se fait au cockpit, par
+# un superadmin : l'agent l'y envoie, et ne s'en occupe pas.
+_LICENCE_AU_COCKPIT = ("%s — à faire : dis-le au client tel quel, sans contournement ; un "
+                       "superadmin ouvre le cockpit, et la page de la licence lui dit quoi faire.")
 # À l'abonnement, une clé en fin de période se renouvelle à la synchro. Et le
 # rappel de l'abonnement
 # (`sync/licence.rappel_abonnement`) n'arrête rien : l'agent propose.
@@ -1118,6 +1122,8 @@ def _ligne_licence(root):
         if juge is None:
             return []
         d = juge.droit(root=root)
+        if d.get("contribution") and not d.get("revoquee") and d.get("statut") != "ok":
+            return [_LICENCE_AU_COCKPIT % _phrase(d.get("message"))]
         if d.get("bloque"):
             return [_LICENCE_SUSPENDUE % _phrase(d.get("message"))]
         if d.get("statut") == "expiring":

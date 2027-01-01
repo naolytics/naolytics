@@ -23,7 +23,8 @@
    `{error}` se dit comme partout.
 
    · jauge (largeur 3) — un chiffre, sa tendance, sa cible :
-     {value, unit, valeur_txt, delta_pct, good_direction: up|down, subtitle,
+     {value, unit, valeur_txt, delta_pct, delta_abs (l'écart en valeur, dans
+      l'unité du chiffre, ou `delta_abs_unite`), good_direction: up|down, subtitle,
       objectif, objectif_txt, echelle: [a, b], echelle_txt: [a, b],
       etat, etat_txt, serie: [n…] (l'étincelle), repere: {min, max, libelle,
       sens, tolerance}}. Sans `etat`, le repère juge la valeur.
@@ -34,8 +35,10 @@
       format, hauteur, legende: [{texte, etat, forme: 'visee'}]}.
    · chaleur (largeur 12) — une grille lignes × colonnes :
      {colonnes: [txt], lignes: [txt], cellules: [[{valeur_txt, sous_txt,
-      etat, titre} | null]], vide_txt (une case vide ; défaut « — »),
-      legende: [{texte, etat}]}.
+      ecart_txt, repere_txt, etat, titre} | null]], vide_txt (une case vide ;
+      défaut « — »), legende: [{texte, etat}]}. Une seule ligne, huit colonnes
+     au plus : des chiffres côte à côte, chacun ce qu'il a fait (`ecart_txt`,
+     teinté de son état) et face à quoi (`repere_txt`).
    · classement (largeur 6) — des lignes rangées, une barre chacune :
      {lignes: [{libelle, valeur, valeur_txt, etat, chip, chip_etat,
       detail}], max, format, total_txt}.
@@ -73,8 +76,9 @@
      « LE TABLEAU MENSUEL », plus bas.
 
    Les graphiques (line, bar) ont leur contrat dans core.js (renderChart) :
-   couleurs par nom, états et infobulles par point, références, axe y2,
-   réel/prévu. Les repères se jugent tous par jugerRepere.
+   couleurs par nom, états et infobulles par point, références, seconde
+   mesure, chiffre en tête, réel/prévu. Les repères se jugent tous par
+   jugerRepere.
 
    Le tableau (`table`) et le chiffre (`scalar`) ont le leur dans core.js
    (« LE TEXTE D'UNE CHARGE », « LE TEXTE D'UN TABLEAU ») : leurs textes
@@ -84,20 +88,21 @@
 /* LE TEXTE DES CARTES board, roadmap, charge, alerte, insights et funnel :
    du texte, dont les chevrons s'échappent (`texteHtml`). Une mise en forme
    nue y reste : <strong>, <em>, <b> et <i>, sans attribut ni balise dedans.
+   <code> et <span> n'y mettent rien en forme : elles s'ôtent, leur texte reste.
 
    Cinq champs font exception, `badge`, `blocs`, `pied`, `total` (d'un
    board) et `survol` : le module y compose du HTML, et y échappe lui-même
    ce qu'il a lu en base. */
 const MISE_EN_FORME = /<(strong|em|b|i)>[^<>]*<\/\1>/g;
 function texteEnrichi(v) {
-  const t = String(v === null || v === undefined ? '' : v);
+  const t = String(v === null || v === undefined ? '' : v).replace(/<\/?(?:code|span)\b[^<>]*>/g, '');
   let out = '';
   let fin = 0;
   for (const m of t.matchAll(MISE_EN_FORME)) {
-    out += texteHtml(t.slice(fin, m.index)) + m[0];
+    out += phraseHtml(t.slice(fin, m.index)) + m[0];
     fin = m.index + m[0].length;
   }
-  return out + texteHtml(t.slice(fin));
+  return out + phraseHtml(t.slice(fin));
 }
 
 /* Une valeur rangée dans un attribut, telle que `dataset` la rendra. */
@@ -179,9 +184,9 @@ function friseDetail(p) {
 }
 
 // --- Plan de charge : grille personne × mois -------------------------------
-// Une case = un mois pour une personne, colorée par le nombre de chantiers
+// Une case = un mois pour une personne, teintée par le nombre de chantiers
 // simultanés. Le creux se voit autant que la surcharge — c'est ce qui permet
-// de décider à qui confier la ligne suivante.
+// de décider à qui confier la ligne suivante. Quels chantiers : au survol.
 function renderCharge(el, d, big = false) {
   el.style.position = 'relative';
   const labelW = big ? 220 : 170;
@@ -189,13 +194,11 @@ function renderCharge(el, d, big = false) {
     m === d.mois_courant ? ' now' : ''}">${fmtMois(m)}</div>`).join('');
   const lignes = d.personnes.map((p) => {
     const cells = p.cellules.map((c, i) => {
-      const pastilles = c.titres.slice(0, 4)
-        .map((t) => `<i style="--c:${enStyle(t.c)}"></i>`).join('');
       // Le détail passe par la carte flottante (survol + clic pour épingler),
       // pas par un `title` natif : lent à apparaître et tronqué.
       const surv = c.survol ? ` data-survol="${enAttribut(c.survol)}"` : '';
       return `<div class="ch-cell ${escHtml(c.etat)}${d.mois[i] === d.mois_courant ? ' now' : ''}"${surv}>
-              ${c.n ? `<span class="ch-n">${texteEnrichi(c.n)}</span>${pastilles}` : ''}</div>`;
+              ${c.n ? texteEnrichi(c.n) : ''}</div>`;
     }).join('');
     return `<div class="ch-ligne">
         <div class="ch-nom" title="${escHtml(p.occupes)} mois occupés · pic ${escHtml(p.pic)}">${texteEnrichi(p.nom)}</div>
@@ -204,8 +207,8 @@ function renderCharge(el, d, big = false) {
   el.innerHTML = `<div class="ch-legende">
       <span><i class="lg libre"></i>libre</span>
       <span><i class="lg ok"></i>1 chantier</span>
-      <span><i class="lg tendu"></i>${texteEnrichi(d.seuils.tendu)} — tendu</span>
-      <span><i class="lg surcharge"></i>${texteEnrichi(d.seuils.surcharge)}+ — surcharge</span>
+      <span><i class="lg tendu"></i>${texteEnrichi(d.seuils.tendu)} : tendu</span>
+      <span><i class="lg surcharge"></i>${texteEnrichi(d.seuils.surcharge)} et plus : surcharge</span>
     </div>
     <div class="ch-grille" style="--lw:${labelW}px;--n:${d.mois.length}">
       <div class="ch-ligne ch-head"><div class="ch-nom"></div>
@@ -216,6 +219,7 @@ function renderCharge(el, d, big = false) {
     <div class="rm-carte" hidden></div>`;
   installerCarteFlottante(el, el.querySelector('.rm-carte'),
                           [['.ch-cell[data-survol]', (c) => JSON.parse(c.dataset.survol)]]);
+  estomperLesBords(el);
 }
 
 function renderRoadmap(el, d, key, big = false) {
@@ -257,7 +261,8 @@ function renderRoadmap(el, d, key, big = false) {
       <div class="rm-entete"><div class="rm-titre rm-legende">${d.maj ? `mis à jour le ${texteEnrichi(d.maj)}` : ''}</div>
       <div class="rm-piste rm-mois-row">${head}</div></div>
       ${rows}
-      <div class="rm-pied">
+    </div>
+    <div class="rm-pied">
         <span class="rm-lg st-en_cours">en cours</span>
         <span class="rm-lg st-suivi">suivi</span>
         <span class="rm-lg st-prevu">prévu</span>
@@ -266,7 +271,6 @@ function renderRoadmap(el, d, key, big = false) {
         <span class="rm-sep"></span>
         <span>S ~1 semaine · M ~2 semaines · L ~1 mois · XL ~3 mois
           — charge = personnes × jours ouvrés de la période</span>
-      </div>
     </div>
     <div class="rm-carte" hidden></div>`;
 
@@ -274,6 +278,7 @@ function renderRoadmap(el, d, key, big = false) {
   // sinon impossible de suivre un lien).
   installerCarteFlottante(el, el.querySelector('.rm-carte'),
                           [['.rm-barre', (b) => JSON.parse(b.dataset.p)]]);
+  estomperLesBords(el);
 }
 
 // --- L'organigramme (type "orgchart") --------------------------------------
@@ -429,6 +434,7 @@ function renderOrga(el, d, big = false) {
       const racine = sc && sc.querySelector('.og-tree > ul > li > .og-carte');
       if (!sc || !racine || !sc.clientWidth) return;
       sc.scrollLeft = racine.offsetLeft + racine.offsetWidth / 2 - sc.clientWidth / 2;
+      suivreLeBord(sc);
     });
   }
 
@@ -439,7 +445,7 @@ function renderOrga(el, d, big = false) {
     </div>
     <div class="og-info dim" id="og-info-${uid}"></div>
     <div class="og-scroll${big ? ' grand' : ''}"><div class="og-tree" id="og-corps-${uid}"></div></div>
-    ${d.note ? `<div class="board-total">${escHtml(d.note)}</div>` : ''}`;
+    ${d.note ? `<div class="board-total">${phraseHtml(d.note)}</div>` : ''}`;
   el.querySelectorAll('.og-chip').forEach((b) => {
     b.onclick = () => { vue = b.dataset.vue === 'direction' ? 'direction' : Number(b.dataset.vue);
       replies.clear(); dessiner(); };
@@ -457,18 +463,18 @@ function renderOrga(el, d, big = false) {
 }
 
 const ALERTE_MESURES = {
-  'mesuré': { icone: '◆', titre: 'Mesuré dans les données' },
-  'lu dans le code': { icone: '⌘', titre: 'Lu dans le code de l’application, pas dans les données' },
-  'non mesurable': { icone: '○', titre: 'Cette donnée n’est pas dans la base : impossible à mesurer ici' },
+  'mesuré': 'Mesuré dans les données',
+  'lu dans le code': 'Lu dans le code de l’application, pas dans les données',
+  'non mesurable': 'Cette donnée n’est pas dans la base : impossible à mesurer ici',
 };
 
 function renderAlerte(el, d, key) {
   const risques = d.risques || [];
   const ligne = (r) => {
-    const m = ALERTE_MESURES[r.mesure] || {};
+    const mesure = String(r.mesure ?? '');
     return `<li class="al-risque grav-${escHtml(r.gravite || 'moyenne')}">
       <div class="al-tete">
-        <span class="al-nature" title="${m.titre || ''}">${m.icone || '·'} ${texteEnrichi(r.mesure)}</span>
+        <span class="al-nature" title="${ALERTE_MESURES[mesure] || ''}">${texteEnrichi(mesure.charAt(0).toUpperCase() + mesure.slice(1))}</span>
         ${r.chiffre ? `<span class="al-chiffre">${texteEnrichi(r.chiffre)}</span>` : ''}
       </div>
       <h4>${texteEnrichi(r.titre)}</h4>
@@ -479,10 +485,10 @@ function renderAlerte(el, d, key) {
      doit se voir, pas repousser les graphiques hors de l'écran. */
   el.innerHTML = `
     <div class="al-bandeau niveau-${escHtml(d.niveau || 'attention')}">
-      <span class="al-pastille">⚠</span>
+      <span class="al-pastille" aria-hidden="true"></span>
       <strong>${texteEnrichi(d.titre || 'Alerte')}</strong>
       <span class="al-n">${risques.length} point${risques.length > 1 ? 's' : ''}</span>
-      <button class="al-plier" aria-expanded="false">▸ détail</button>
+      <button class="al-plier" aria-expanded="false">Voir le détail</button>
     </div>
     <ul class="al-liste replie">${risques.map(ligne).join('')}</ul>
     ${d.note ? `<div class="lf-note replie">${texteEnrichi(d.note)}</div>` : ''}`;
@@ -491,7 +497,7 @@ function renderAlerte(el, d, key) {
     const ouvert = el.querySelector('.al-liste').classList.toggle('replie') === false;
     el.querySelector('.lf-note')?.classList.toggle('replie', !ouvert);
     b.setAttribute('aria-expanded', String(ouvert));
-    b.textContent = ouvert ? '▾ replier' : '▸ détail';
+    b.textContent = ouvert ? 'Replier' : 'Voir le détail';
   };
 }
 
@@ -501,14 +507,16 @@ function renderAlerte(el, d, key) {
    VÉRIFIER = ce que la donnée NE peut pas dire et qui se voit à l'écran. Les
    séparer visuellement n'est pas cosmétique : un lecteur pressé qui confond un
    constat mesuré et un point à vérifier repart avec une fausse certitude. Les
-   familles sont donc en colonnes distinctes, chacune avec sa couleur,
-   et le POIDS ordonne les blocs à l'intérieur (fort d'abord).
+   familles se suivent donc, chacune sous son nom, un bloc par ligne — ce qu'il
+   dit et son chiffre à gauche, le texte à droite, sur toute la largeur —, et
+   le POIDS ordonne les blocs à l'intérieur (fort d'abord).
 
-   Un filtre de famille en tête permet de lire une seule colonne en grand. */
+   Un filtre en tête permet de ne lire qu'une famille ; une synthèse d'une
+   seule famille n'en a pas besoin. */
 const INSIGHT_FAMILLES = [
-  { genre: 'constat', titre: 'Constats', pastille: 'Mesuré' },
-  { genre: 'reco', titre: 'Recommandations', pastille: 'Décision' },
-  { genre: 'verif', titre: 'À vérifier dans l\'interface', pastille: 'À l\'écran' },
+  { genre: 'constat', titre: 'Constats', dit: 'mesurés' },
+  { genre: 'reco', titre: 'Recommandations', dit: 'à décider' },
+  { genre: 'verif', titre: 'À vérifier', dit: 'à l\'écran' },
 ];
 const INSIGHT_POIDS = { fort: 0, moyen: 1, faible: 2 };
 
@@ -517,23 +525,24 @@ function renderInsights(el, d, key) {
   if (!blocs.length) { el.innerHTML = '<div class="dim">aucune synthèse</div>'; return; }
   const st = { genre: 'tout' };
 
-  /* L'en-tête d'une analyse : la question, sa date, sa source — et surtout
-     si elle est FIGÉE (chiffres arrêtés à une date, source hors DWH) ou
-     VIVANTE (recalculée à chaque synchro). Sans ce mot, un chiffre figé lu
-     sur un dashboard synchronisé toutes les heures passe pour du jour. */
+  /* L'en-tête d'une analyse : la question, sa date — et surtout si elle est
+     FIGÉE (chiffres arrêtés à une date, source hors DWH) ou VIVANTE
+     (recalculée à chaque synchro). Sans ce mot, un chiffre figé lu sur un
+     dashboard synchronisé toutes les heures passe pour du jour. Sa source et
+     la façon de la refaire sont dans « Détail et source ». */
   const entete = (e) => {
     if (!e) return '';
-    const meta = [e.source, e.date, e.recalcul].filter(Boolean).join(' · ');
-    return `<div class="ins-entete${e.fige ? ' fige' : ''}">
-        <span class="ins-etat">${e.fige ? 'Analyse figée' : 'Analyse vivante'}</span>
+    const meta = [e.fige ? 'Chiffres arrêtés' : 'Recalculée à chaque mise à jour', e.date].filter(Boolean).join(' · ');
+    return `<div class="ins-entete">
         ${e.question ? `<b>${texteEnrichi(e.question)}</b>` : ''}
-        ${meta ? `<span class="ins-meta">${texteEnrichi(meta)}</span>` : ''}</div>`;
+        <span class="ins-meta">${texteEnrichi(meta)}</span></div>`;
   };
 
-  const carte = (b) => `<article class="ins-bloc ins-${escHtml(b.genre)} poids-${escHtml(b.poids || 'moyen')}">
-      ${b.mesure ? `<span class="ins-mesure">${texteEnrichi(b.mesure)}</span>` : ''}
-      ${b.chiffre ? `<div class="ins-chiffre">${texteEnrichi(b.chiffre)}</div>` : ''}
+  // « mesuré », sous « Constats mesurés », ne se redit pas.
+  const carte = (b, f) => `<article class="ins-bloc"><div>
       <h4>${texteEnrichi(b.titre)}</h4>
+      ${b.chiffre ? `<div class="ins-chiffre">${texteEnrichi(b.chiffre)}</div>` : ''}
+      ${b.mesure && `${b.mesure}s` !== f.dit ? `<span class="ins-mesure">${texteEnrichi(b.mesure)}</span>` : ''}</div>
       <p>${texteEnrichi(b.corps)}</p>
     </article>`;
 
@@ -541,39 +550,34 @@ function renderInsights(el, d, key) {
     const liste = blocs.filter((b) => b.genre === f.genre)
       .sort((a, b) => (INSIGHT_POIDS[a.poids] ?? 1) - (INSIGHT_POIDS[b.poids] ?? 1));
     if (!liste.length) return '';
-    return `<section class="ins-col ins-col-${f.genre}">
-        <header><span class="ins-pastille">${f.pastille}</span>
-          <h3>${f.titre}</h3><span class="ins-n">${liste.length}</span></header>
-        ${liste.map(carte).join('')}
+    return `<section class="ins-col">
+        <header><h3>${f.titre}</h3><span class="ins-pastille">${f.dit}</span><span class="ins-n">${liste.length}</span></header>
+        ${liste.map((b) => carte(b, f)).join('')}
       </section>`;
   };
 
+  const presentes = INSIGHT_FAMILLES.filter((f) => blocs.some((b) => b.genre === f.genre));
   const dessiner = () => {
-    const familles = st.genre === 'tout'
-      ? INSIGHT_FAMILLES : INSIGHT_FAMILLES.filter((f) => f.genre === st.genre);
+    const familles = presentes.filter((f) => st.genre === 'tout' || f.genre === st.genre);
     el.querySelector('.ins-grille').innerHTML = familles.map(colonne).join('');
     el.querySelectorAll('.lf-chip').forEach((b) => b.classList.toggle(
       'active', b.dataset.genre === st.genre));
-    el.querySelector('.ins-grille').classList.toggle('solo', st.genre !== 'tout');
   };
 
   el.innerHTML = `
     ${entete(d.entete)}
-    <div class="lf-controls">
-      <div class="lf-bloc">
-        <span class="lf-lab">Lire</span>
-        <div class="lf-presets">
-          <button class="lf-chip" data-genre="tout">Tout</button>
-          ${INSIGHT_FAMILLES.map((f) => `<button class="lf-chip" data-genre="${f.genre}">${f.titre}</button>`).join('')}
-        </div>
-      </div>
-    </div>
+    ${presentes.length < 2 ? '' : `<div class="lf-controls"><div class="lf-presets">
+      <button class="lf-chip" data-genre="tout">Tout</button>
+      ${presentes.map((f) => `<button class="lf-chip" data-genre="${f.genre}">${f.titre}</button>`).join('')}
+    </div></div>`}
     <div class="ins-grille"></div>
     ${d.note ? `<div class="lf-note">${texteEnrichi(d.note)}</div>` : ''}`;
   el.querySelectorAll('.lf-chip').forEach((b) => {
     b.onclick = () => { st.genre = b.dataset.genre; dessiner(); };
   });
   dessiner();
+  const E = d.entete || {};
+  poserLaPhrase(el, [E.source ? `Source : ${E.source}` : '', E.recalcul ? `Recalcul : ${E.recalcul}` : '']);
 }
 
 /* L'entonnoir, en barres décroissantes plutôt qu'en trapèze : la LARGEUR porte
@@ -581,29 +585,28 @@ function renderInsights(el, d, key) {
    pas l'un de l'autre — le passage depuis l'étape PRÉCÉDENTE (où ça casse) et
    la part du TOTAL d'entrée (ce qu'il reste). Un trapèze dessiné à l'échelle
    rendrait les dernières étapes illisibles dès que l'entonnoir se resserre
-   beaucoup. */
+   beaucoup. Une seule teinte : ses étapes sont une même population. */
 function renderFunnel(el, d, grand = false) {
   const max = Math.max(...d.etapes.map((e) => e.valeur), 1);
-  const nSeries = jetons().series.length || 1;
-  const lignes = d.etapes.map((e, i) => {
-    // Le jeton lui-même, pas sa valeur du moment : l'entonnoir n'a pas de
-    // canevas, changer d'apparence ne le redessine pas — la feuille le
-    // repeint (la valeur lue reste le repli d'une instance sans jeton).
-    const c = `var(--serie-${(i % nSeries) + 1}, ${serie(i)})`;
+  // Le jeton lui-même, pas sa valeur du moment : l'entonnoir n'a pas de
+  // canevas, changer d'apparence ne le redessine pas — la feuille le
+  // repeint (la valeur lue reste le repli d'une instance sans jeton).
+  const c = `var(--serie-1, ${serie(0)})`;
+  const lignes = d.etapes.map((e) => {
     const largeur = Math.max(100 * e.valeur / max, 0.6);
     const chute = e.pct_prec === null || e.pct_prec === undefined ? ''
       : `<span class="fn-chute${e.pct_prec < 50 ? ' fn-alerte' : ''}">${fmtHtml(e.pct_prec)} %</span>`;
     return `<div class="fn-ligne">
         <div class="fn-nom">${texteEnrichi(e.nom)}</div>
         <div class="fn-piste">
-          <div class="fn-barre" style="width:${largeur}%;background:color-mix(in srgb, ${c} 80%, transparent)"></div>
+          <div class="fn-barre" style="width:${largeur}%;background:color-mix(in srgb, ${c} 24%, transparent)"></div>
           <div class="fn-val">${fmtHtml(e.valeur)}</div>
         </div>
         <div class="fn-taux">${chute}<span class="fn-part">${fmtHtml(e.pct_total)} % du total</span></div>
       </div>`;
   }).join('');
   el.innerHTML = `<div class="funnel${grand ? ' funnel-grand' : ''}">${lignes}</div>`
-    + (d.sous_titre ? `<div class="fn-note">${texteEnrichi(d.sous_titre)}</div>` : '');
+    + (d.sous_titre ? `<div class="fn-note">${texteEnrichi(majuscule(d.sous_titre))}</div>` : '');
 }
 
 
@@ -624,18 +627,19 @@ registerCard('alerte', renderAlerte, { largeur: 12 });
    Une table dont une colonne vaut « non mesuré » doit se DISTINGUER d'une
    table dont une colonne vaut 0. Le renderer générique afficherait les deux de la même
    encre. Celui-ci met le « non mesuré » en évidence et rappelle la règle
-   sous le tableau. */
+   sous le tableau — sauf dans le panneau, qui la dit déjà en tête. */
 function renderNonMesure(el, d, key) {
   const lignes = d.rows.map((r) => `<tr>${r.map((c, i) => {
     const v = String(c ?? '');
     const nm = /^non mesuré$/i.test(v.trim());
     const cls = nm ? ' class="nm-vide"' : (i === 0 ? ' class="nm-sujet"' : '');
-    return `<td${cls}>${escHtml(v)}</td>`;
+    return `<td${cls}>${escHtml(phraseDite(v))}</td>`;
   }).join('')}</tr>`).join('');
   el.innerHTML = `<div class="nm-wrap"><table class="nm-table">
-      <thead><tr>${d.columns.map((c) => `<th>${escHtml(c)}</th>`).join('')}</tr></thead>
+      <thead><tr>${d.columns.map((c) => `<th>${escHtml(phraseDite(c))}</th>`).join('')}</tr></thead>
       <tbody>${lignes}</tbody></table></div>`
-    + (d.subtitle ? `<div class="nm-note">${texteHtml(d.subtitle)}</div>` : '');
+    + (d.subtitle && !el.closest('#kpi-overlay') ? `<div class="nm-note">${phraseHtml(majuscule(d.subtitle))}</div>` : '');
+  estomperLesBords(el);
 }
 
 registerCard('non_mesure', (el, d, key) => renderNonMesure(el, d, key), { largeur: 12 });
@@ -924,9 +928,12 @@ function etatConformite(niveau) {
 }
 
 /* Le RELEVÉ : le rapport du dernier mois, ouvert par un superadmin, porte
-   juste sous « L'usage ce mois-ci » — ce que l'outil a fait — un mot des
-   invitations. Le Markdown se coupe avant la section qui suit l'usage ;
-   sans elle, ce bloc ferme le rapport. Ailleurs (un mois plus ancien, un
+   juste sous « L'usage ce mois-ci » — ce que l'outil a fait — la
+   contribution, quand la licence en porte une
+   (`contributionDe`), et un mot des invitations. Le choix se fait dans
+   Administration › Licence : le relevé y mène, il ne le refait pas. Le
+   Markdown se coupe avant la section qui suit l'usage ; sans elle, ce bloc
+   ferme le rapport. Ailleurs (un mois plus ancien, un
    autre compte, ou core.js absent), le rapport seul. */
 const SECTION_USAGE = "\n## L'usage ce mois-ci";
 
@@ -943,20 +950,38 @@ function releveDuDirigeant(mois, dernier) {
 }
 
 function brancherReleve(detail) {
-  const voir = detail.querySelector('.conf-invitations-voir');
-  if (voir) {
-    voir.onclick = () => {
-      const ov = $('#info-overlay');
-      if (ov && ov.style) ov.style.display = 'none';
-      ouvrirAdministration('invitations');
-    };
+  for (const [sel, onglet] of [['.conf-contribution-voir', 'licence'], ['.conf-invitations-voir', 'invitations']]) {
+    const voir = detail.querySelector(sel);
+    if (voir) {
+      voir.onclick = () => {
+        const ov = $('#info-overlay');
+        if (ov && ov.style) ov.style.display = 'none';
+        ouvrirAdministration(onglet);
+      };
+    }
   }
 }
 
-const RELEVE_HTML = `<div class="conf-releve">
-    <section class="conf-invitations"><h4>Vos invitations</h4>
+const RELEVE_HTML = `<section class="conf-invitations"><h4>Vos invitations</h4>
       <p>Vous pouvez inviter des dirigeants de votre entourage à installer Naolytics.</p>
-      <button type="button" class="ghost conf-invitations-voir">Voir les invitations</button></section></div>`;
+      <button type="button" class="ghost conf-invitations-voir">Voir les invitations</button></section>`;
+
+// Où en est la contribution, en une phrase, et le chemin vers son écran — rien sous une autre licence.
+function contributionReleveHtml() {
+  const k = typeof contributionDe === 'function' ? contributionDe(licenceDeMeta()) : null;
+  if (!k) return '';
+  const phrase = {
+    a_choisir: 'Une question vous attend : choisissez votre contribution mensuelle.',
+    en_echec: 'Le dernier prélèvement a échoué. Reprenez le paiement, ou changez de montant.',
+    actif: 'Votre contribution est prélevée chaque mois. Vous pouvez la modifier à tout moment.',
+  }[k.etat] || `La question vous sera posée${k.demande ? ` le ${jourLicence(k.demande)}` : ' plus tard'}.`;
+  return `<section class="conf-contribution"><h4>Votre contribution</h4>
+      <p>${escHtml(phrase)}</p>
+      <button type="button" class="ghost conf-contribution-voir">${k.etat === 'a_choisir' ? 'Choisir ma contribution'
+    : 'Voir ma contribution'}</button></section>`;
+}
+
+const releveHtml = () => `<div class="conf-releve">${contributionReleveHtml()}${RELEVE_HTML}</div>`;
 
 async function ouvrirMoisConformite(ligne, mois, dernier) {
   const detail = ligne.querySelector('.conf-detail');
@@ -984,11 +1009,11 @@ async function ouvrirMoisConformite(ligne, mois, dernier) {
   const releve = releveDuDirigeant(mois, dernier);
   const [avant, apres] = couperApresUsage(d.markdown);
   const rendu = d.markdown
-    ? `<div class="conf-rapport">${releve ? `${rendreMarkdown(avant)}${RELEVE_HTML}${rendreMarkdown(apres)}`
+    ? `<div class="conf-rapport">${releve ? `${rendreMarkdown(avant)}${releveHtml()}${rendreMarkdown(apres)}`
       : rendreMarkdown(d.markdown)}</div>`
     : '<div class="conf-vide">Ce rapport ne peut pas s’afficher : il date d’une version antérieure. Vous pouvez '
       + 'le télécharger en entier ci-dessous.</div>';
-  detail.innerHTML = `${rendu}${!d.markdown && releve ? RELEVE_HTML : ''}
+  detail.innerHTML = `${rendu}${!d.markdown && releve ? releveHtml() : ''}
     <div class="conf-pied">
       <button type="button" class="ghost conf-json">Télécharger le rapport (JSON)</button>
     </div>`;
@@ -1199,7 +1224,7 @@ function puceVue(etat, texte) {
     + `${coche}${escHtml(texte)}</span>`;
 }
 
-// Un badge : l'état lui-même, en petites capitales.
+// Un badge : l'état lui-même, en un mot.
 function badgeVue(etat, texte) {
   const e = etatVue(etat);
   return `<span class="badge-etat badge-${e}">${escHtml(texte || ETATS_VUE[e])}</span>`;
@@ -1830,10 +1855,12 @@ function cvChoix() {
   return [...cvRanger(lues.filter(titre)), ...cvRanger(lues.filter((e) => !titre(e)))];
 }
 
-// Le nom d'un domaine : celui de son groupe, sinon sa clé. `W` : les règles lues.
+// Le nom d'un domaine : celui de son groupe, sinon sa clé, écrite comme un nom (« bi » → « BI »). `W` : les règles lues.
 function cvDomaine(cle, W = CV.W) {
   const g = W.perimetres.find((p) => p.cle === cle);
-  return g ? g.libelle : cle;
+  if (g) return g.libelle;
+  const mot = motVue(cle).replace(/[-_]+/g, ' ');
+  return mot.length < 4 ? mot.toUpperCase() : majuscule(mot);
 }
 
 // L'image suit les règles ; leurs liens aussi.
@@ -1923,8 +1950,8 @@ function htmlZones() {
 function htmlOutilsCerveau() {
   const domaines = [...new Set(CV.W.entrees.map((e) => e.perimetre).filter(Boolean))].sort((a, b) => cvDomaine(a).localeCompare(cvDomaine(b), 'fr'));
   const option = ([v, t]) => `<option value="${escHtml(v)}"${CV.domaine === v ? ' selected' : ''}>${escHtml(t)}</option>`;
-  return `<input type="search" name="cv-q" value="${escHtml(CV.q)}" placeholder="Chercher un mot, une règle"
-      aria-label="Chercher un mot, une règle" autocomplete="off" spellcheck="false">${domaines.length ? `<select name="cv-domaine"
+  return `<div class="cv-cherche"><input type="search" name="cv-q" value="${escHtml(CV.q)}" placeholder="Chercher un mot, une règle"
+      aria-label="Chercher un mot, une règle" autocomplete="off" spellcheck="false"></div>${domaines.length ? `<select name="cv-domaine"
       aria-label="Domaine">${[['', 'Tous les domaines'], ...domaines.map((d) => [d, cvDomaine(d)]), [CV_SANS_DOMAINE, 'Sans domaine']]
     .map(option).join('')}</select>` : ''}`;
 }
@@ -2004,7 +2031,8 @@ function cvSignature(e) {
 
 // Sous une règle : d'où elle vient, qui l'a décidée, jusqu'à quand elle vaut.
 function htmlPiedRegle(e) {
-  const autorite = sansAccentVue(e.nature) === 'decide' && e.autorite && e.autorite !== e.domaine ? ` Décidé par : ${escHtml(e.autorite)}.` : '';
+  const autorite = sansAccentVue(e.nature) === 'decide' && e.autorite && e.autorite !== e.domaine
+    ? ` Décidé par : ${escHtml(e.autorite.replace(/`/g, ''))}.` : '';
   const validite = validiteVue(e.valide_du, e.valide_au, new Date());
   return `<p class="vue-doux">${escHtml(cvSignature(e))}${autorite}${validite ? ` ${escHtml(majuscule(validite))}.` : ''}</p>`;
 }
@@ -2016,16 +2044,23 @@ function htmlSorteRegle(e, W) {
     e.conflit ? badgeVue('confirmer', 'En conflit') : ''}${mesureARevoir(e) ? badgeVue('confirmer', 'Mesure à revoir') : ''}</p>`;
 }
 
-/* Un formulaire du panneau. `B` : le texte commencé ; `domaines` : [clé, mot], vide quand il n'y a rien à
-   choisir ; `aide` : ce qui se passe à l'envoi. */
-function htmlFormCerveau(geste, B, { genres, domaines, bouton, aide, options }) {
+/* La borne du serveur, sous le champ. Un texte déjà plus long se corrige, sans s'allonger : `avant`, le sien. */
+function auPlusVue(court, avant) {
+  return `<span class="dv-aide">${Math.max(court, vueTexte(avant).length).toLocaleString('fr-FR')} caractères au plus.</span>`;
+}
+
+/* Un formulaire du panneau. `B` : le texte commencé ; `avant` : la règle qu'il corrige ; `domaines` : [clé, mot],
+   vide quand il n'y a rien à choisir ; `aide` : ce qui se passe à l'envoi. */
+function htmlFormCerveau(geste, B, { avant, genres, domaines, bouton, aide, options }) {
   const choix = (nom, mot, liste, choisi) => `<label>${mot}<select name="${nom}">${liste.map(([v, t]) =>
     `<option value="${escHtml(v)}"${v === choisi ? ' selected' : ''}>${escHtml(t)}</option>`).join('')}</select></label>`;
   return `<form class="dv-form" data-cv-form="${geste}" autocomplete="off">
       ${genres ? choix('genre', 'Zone', genres, B.genre) : ''}
-      <label>Titre<input type="text" name="titre" maxlength="190" required placeholder="L’essentiel en une ligne" value="${escHtml(B.titre)}"></label>
+      <label>Titre<input type="text" name="titre" maxlength="190" required placeholder="L’essentiel en une phrase" value="${escHtml(B.titre)}">
+        ${auPlusVue(90, avant && avant.titre)}</label>
       <label>Texte<textarea name="texte" rows="9" maxlength="${B.genre === 'cadre' ? 20000 : 8000}" required
-        placeholder="Comme vous l’expliqueriez à un collègue">${escHtml(B.texte)}</textarea></label>
+        placeholder="Comme vous l’expliqueriez à un collègue">${escHtml(B.texte)}</textarea>
+        ${auPlusVue(B.genre === 'cadre' ? 5000 : 800, avant && avant.texte)}</label>
       ${domaines.length > 1 ? choix('domaine', 'Domaine', domaines, B.domaine) : ''}
       <p class="dv-aide">${aide}</p>
       <div class="dv-form-pied"><button type="submit" class="vue-btn petit">${bouton}</button>${cvBouton('annuler:', 'Annuler')}${
@@ -2061,7 +2096,7 @@ function htmlModifierRegle(e) {
     lu = `Tout le monde lira le nouveau : pour le réserver à qui a accès à certaines données, ouvrez « Plus d’options ». ${date('choisissez-y')}`;
   }
   return htmlFormCerveau('modifier', CV.brouillons.get(e.id) || { genre: e.genre, titre: cvTitre(e), texte: e.texte, domaine: e.perimetre }, {
-    domaines: cvDomaines(e), options: `options:${e.id}`, bouton: e.decide ? 'Enregistrer' : 'Proposer',
+    avant: e, domaines: cvDomaines(e), options: `options:${e.id}`, bouton: e.decide ? 'Enregistrer' : 'Proposer',
     aide: e.decide ? `Votre texte remplace l’ancien tout de suite, y compris pour le passé. L’historique garde l’ancien. ${lu}${e.genre === 'cadre' ? '' : CV_CALCULS}`
       : `Un responsable lira votre version, puis ${cvContredit(e) ? 'gardera la bonne' : 'décidera'}. D’ici là, la règle ne change pas.` });
 }
@@ -2155,8 +2190,8 @@ function htmlCerveau() {
     return '<p class="vue-alerte">Les règles n’ont pas pu être lues : la base du cockpit ne répond pas. Rechargez la page dans quelques minutes.</p>';
   }
   return `<section class="cv" aria-label="Le cerveau de l’entreprise">
-      <div class="cv-scene"><div class="cv-outils">${htmlOutilsCerveau()}</div>
-        <div class="cv-image">${htmlImage()}<div class="cv-bulle" hidden></div></div><div class="cv-zones">${htmlZones()}</div>
+      <div class="cv-scene"><div class="cv-outils">${htmlOutilsCerveau()}</div><div class="cv-zones">${htmlZones()}</div>
+        <div class="cv-image">${htmlImage()}<div class="cv-bulle" hidden></div></div>
         ${CV.W.entrees.some(aRelire) ? `<p class="cv-legende"><span><i class="cv-rond" aria-hidden="true"></i>relue</span><span class="creux"><i
           class="cv-rond" aria-hidden="true"></i>à relire</span></p>` : ''}</div>
       <div class="cv-panneau"><div class="cv-dit" role="status">${htmlSuiteCerveau()}</div><div class="cv-contenu">${htmlPanneau()}</div></div>
@@ -2616,13 +2651,14 @@ function brancherMiseAJour(vue, e, maj) {
 
 /* Un formulaire de règle dans le panneau. `garde` : la clé de son texte commencé (`_textesKpi`), qui survit à la
    fermeture. `envoyer(B)` : ce qu'il fait des champs ; il rend la phrase du refus, ou ''. */
-function formRegleKpi(garde, B, { titre, rangs, max, aide, bouton, annuler, envoyer }) {
+function formRegleKpi(garde, B, { avant, titre, rangs, max, aide, bouton, annuler, envoyer }) {
   const { vue, bas } = montrerVueKpi(`<form id="kpi-form" class="pk-form" autocomplete="off">
       <h2>${titre}</h2>
-      <label>Titre<input type="text" name="titre" maxlength="190" required placeholder="L’essentiel en une ligne" value="${
-  escHtml(B.titre)}"></label>
-      <label>La règle<textarea name="texte" rows="${rangs}" maxlength="${max}" required placeholder="Comme vous l’expliqueriez à un collègue">${
-  escHtml(B.texte)}</textarea></label>
+      <label>Titre<input type="text" name="titre" maxlength="190" required placeholder="L’essentiel en une phrase" value="${
+  escHtml(B.titre)}">${auPlusVue(90, avant && avant.titre)}</label>
+      <label>La règle<textarea name="texte" rows="${rangs}" maxlength="${max}" required
+        placeholder="Comme vous l’expliqueriez à un collègue">${
+  escHtml(B.texte)}</textarea>${auPlusVue(800, avant && avant.texte)}</label>
       <p class="pk-doux">${aide}</p>
       <p class="form-msg" role="status" aria-live="polite"></p></form>`,
   `<button type="submit" form="kpi-form" class="btn solid">${bouton}</button>
@@ -2650,7 +2686,7 @@ function modifierRegleKpi(e) {
   const P = _panneauKpi;
   const garde = `regle:${e.id}`;
   formRegleKpi(garde, _textesKpi.get(garde) || { titre: cvTitre(e), texte: e.texte }, {
-    titre: e.decide ? 'Modifier la règle' : 'Proposer une correction', rangs: 11, max: e.genre === 'cadre' ? 20000 : 8000,
+    avant: e, titre: e.decide ? 'Modifier la règle' : 'Proposer une correction', rangs: 11, max: 8000,
     bouton: e.decide ? 'Enregistrer' : 'Proposer',
     aide: e.decide ? 'Votre IA suivra ce texte dès que vous l’enregistrez. Le calcul des chiffres, lui, ne change pas.'
       : `Un responsable lira votre version, puis ${cvContredit(e) ? 'gardera la bonne' : 'décidera'}. D’ici là, la règle ne change pas.`,
@@ -2870,7 +2906,7 @@ function htmlRegleGardee(d) {
 function htmlVosRegles(C, W, erreur) {
   if (!W.servie || !W.circuit || !W.ecrire || !(erreur || C.personnelles.length || C.proposees)) return '';
   const section = (corps) => `<section class="dv-section" id="dv-circuit">
-      <header class="dv-tete"><h2>Vos règles</h2></header>${corps}</section>`;
+      <header class="dv-tete"><h2>Vos règles</h2></header><div class="dv-corps">${corps}</div></section>`;
   if (erreur) {
     return section(`<p class="vue-alerte">Vos règles n’ont pas pu être lues : ${escHtml(erreur)}. Il y en a peut-être.</p>`);
   }
@@ -2904,32 +2940,35 @@ function htmlDoctrine(V, donnees) {
   // Le vocabulaire et les pièges du fichier ne sont pas des sections du cadre : le cerveau ne les propose pas à écrire.
   cvReprendre(W, R.sections.filter((s) => s.etat === 'a_remplir' && !['vocabulaire', 'pieges'].includes(s.role))
     .map((s) => motVue(s.titre)).filter(Boolean), D.enPlace === true);
+  /* Une partie : une ligne qui s'ouvre — son nom, puis ce qu'il en reste à faire. Sous le cerveau, elles sont
+     repliées ; sans lui, elles sont toute la page, et se lisent d'emblée. */
+  const partie = (id, titre, etats, corps) => `<details class="dv-section" id="${id}"${W.servie ? '' : ' open'}>
+      <summary class="dv-tete"><h2>${titre}</h2>${etats ? `<span class="dv-etats">${etats}</span>` : ''}</summary>
+      <div class="dv-corps">${corps}</div>
+    </details>`;
   const sections = R.sections.map((s, i) => {
     const corps = corpsDeSection(s);
-    return `<section class="dv-section" id="${ancreSection(s, i)}">
-      <header class="dv-tete"><h2>${escHtml(s.titre || 'Sans titre')}</h2>
-        <div class="dv-etats">${badgeVue(etatDeSection(s.etat))}${vueTableau(s.natures).map(natureVue).join('')}</div></header>
-      ${corps.trim() ? `<div class="md">${rendreSectionMd(corps)}</div>` : '<p class="vue-vide">Rien d’écrit pour l’instant.</p>'}
-    </section>`;
+    const etat = etatDeSection(s.etat);
+    return partie(ancreSection(s, i), escHtml(s.titre || 'Sans titre'),
+      `${etat === 'renseigne' ? '' : badgeVue(etat)}${vueTableau(s.natures).map(natureVue).join('')}`,
+      corps.trim() ? `<div class="md">${rendreSectionMd(corps)}</div>` : '<p class="vue-vide">Rien d’écrit pour l’instant.</p>');
   }).join('');
   // Le cerveau dit lui-même qu'il est vide ; sans lui, le fichier est la seule place.
   const vide = R.sectionsEnBase || W.servie ? '' : '<p class="vue-vide">Les règles de l’entreprise ne sont pas encore écrites.</p>';
 
   // Les décisions que le fichier porte encore. Sans base, il est leur seule place : la page dit comment elles s'écrivent.
-  const decisions = R.journal.length || !W.servie ? `<section class="dv-section" id="dv-decisions">
-    <header class="dv-tete"><h2>${W.servie ? 'Les décisions du journal' : 'Les décisions · tout l’historique'}</h2></header>
-    ${R.journal.length ? `<div class="md-table"><table class="dv-journal"><thead><tr><th>Date</th>
+  const decisions = R.journal.length || !W.servie ? partie('dv-decisions',
+    W.servie ? 'Les décisions du journal' : 'Les décisions · tout l’historique', '', R.journal.length ? `<div class="md-table"><table class="dv-journal"><thead><tr><th>Date</th>
       <th>Avant → après</th><th>Raison</th><th>Décidé par</th><th>Effet sur les KPI validés</th></tr></thead>
       <tbody>${R.journal.map((l) => `<tr><td class="n">${escHtml(dateVue(l.date))}</td><td>${mdEnLigne(l.decision)}</td>
         <td>${mdEnLigne(l.raison)}</td><td>${mdEnLigne(l.autorite)}</td><td>${mdEnLigne(l.effet)}</td></tr>`).join('')}
       </tbody></table></div>
       <p class="vue-doux">Chaque décision a sa date d’effet : avant cette date, c’est l’ancienne règle qui compte.</p>`
     : `<p class="vue-vide">Aucune décision pour l’instant. Toute décision qui change un chiffre, une définition
-      ou une convention s’écrit ici, avec sa date et le rôle de la personne qui a décidé, jamais son nom.</p>`}
-  </section>` : '';
+      ou une convention s’écrit ici, avec sa date et le rôle de la personne qui a décidé, jamais son nom.</p>`) : '';
 
-  const methode = `<details class="dv-section dv-methode" id="dv-methode">
-    <summary><h2>La méthode, commune à toutes les entreprises</h2></summary>
+  const methode = `<details class="dv-section" id="dv-methode">
+    <summary class="dv-tete"><h2>La méthode, commune à toutes les entreprises</h2></summary><div class="dv-corps">
     <p class="vue-doux">Les règles que votre IA suit à chaque réponse. Elles se mettent à jour avec le cockpit.</p>
     ${R.lois.length ? `<ul class="vue-coches">${R.lois.map((l) =>
     `<li>${iconeVue('coche')}<span>${mdEnLigne(l)}</span></li>`).join('')}</ul>`
@@ -2937,7 +2976,7 @@ function htmlDoctrine(V, donnees) {
     ${R.familles.length ? `<div class="dv-familles"><span class="vue-sous-titre">${plurielVue(R.familles.length,
     'famille de pièges déjà connue', 'familles de pièges déjà connues')}</span>
       <div class="vue-puces">${R.familles.map((f) => puceVue('neutre', f.titre || f.cle)).join('')}</div></div>` : ''}
-  </details>`;
+  </div></details>`;
 
   return `<div class="vue vue-doctrine">${entete}${htmlCerveau()}
     <div class="dv-principal">${htmlVosRegles(lireDemandes(D.demandes), W, D.erreurDemandes)}${sections || vide}${decisions}${methode}</div>
@@ -3197,10 +3236,8 @@ function htmlEnteteTdb(titre, morceaux, note, gestes) {
 /* Ce qu'est Mon espace ; puis, seulement quand ranger est offert (core.js :
    ordreOffert — deux cartes que la page connaît, la mesure des droits lue),
    comment le ranger. */
-const ESPACE_NOTE = 'Mon espace réunit les cartes que vous épinglez. Dès qu’il en contient une, le cockpit '
-  + 's’ouvre ici. '
-  + 'Vous seul le voyez : pour le montrer, partagez-le comme tableau.';
-const ESPACE_NOTE_RANGER = 'Rangez-les dans l’ordre que vous voulez : glissez une carte par sa poignée.';
+const ESPACE_NOTE = 'Vos cartes épinglées, pour vous seul.';
+const ESPACE_NOTE_RANGER = 'Glissez-les pour les ranger.';
 
 // Mon espace sans carte : il DIT comment en ajouter une.
 function htmlEspaceVide(masquees) {
@@ -3209,7 +3246,7 @@ function htmlEspaceVide(masquees) {
       <p>Épinglez les cartes que vous regardez chaque jour :</p>
       <ul class="tdb-comment">
         <li>dans un onglet, cliquez sur un chiffre ou sur le titre d’une carte, puis sur <b>Ajouter à Mon espace</b> ;</li>
-        <li>avec <b>Trouver un chiffre</b><span class="raccourci-clavier"> (⌘K)</span>, ouvrez un chiffre : il a le
+        <li>avec <b>Rechercher</b><span class="raccourci-clavier"> (⌘K)</span>, ouvrez un chiffre : il a le
           même bouton.</li>
       </ul>
       <p class="vue-doux">Chaque carte s’ajoute à la fin. Rangez-les ensuite comme vous voulez, avec leur poignée. Le cockpit
@@ -3462,13 +3499,17 @@ function rendreDoctrine(board, opts) {
   let R = null;
   let C = null;
   const versUneRegle = _regleAttendue !== null;
+  let depliees = [];
   return afficherVue(board, 'doctrine', [lireDoctrineEtDemandes], (V, [doc]) => {
     R = lireDoctrine(doc.data);
     C = lireDemandes(doc.demandes);
+    // Relue sous les yeux du lecteur, la page garde les parties qu'il a dépliées.
+    depliees = Array.from(board.querySelectorAll('details.dv-section')).filter((d) => d.open).map((d) => d.id);
     return htmlDoctrine(V, { doctrine: doc.data, erreur: doc.erreur, demandes: doc.demandes,
       erreurDemandes: doc.erreurDemandes, enPlace: !!opts && opts.enPlace === true });
   }, opts).then((pose) => {
     if (!pose || !R) return;
+    board.querySelectorAll('details.dv-section').forEach((d) => { if (depliees.includes(d.id)) d.open = true; });
     /* Les gestes d'une règle gardée pour soi (`data-geste="<geste>:<numéro>"`) :
        « Modifier » rouvre la fenêtre d'écriture sur elle, les autres leur
        fenêtre. Un numéro glissé ne fait rien. */
@@ -3559,8 +3600,13 @@ if (typeof registerVue === 'function') {
    ═══════════════════════════════════════════════════════════════════════ */
 
 // Un texte du payload, échappé ; rien pour une valeur absente.
+/* Un cadre qui défile de côté le dit : son bord s'estompe (core.js, suivreLeBord). */
+function estomperLesBords(el) {
+  el.querySelectorAll('.rendu-cascade-cols, .rendu-chaleur-defile, .rm-frise, .ch-grille, .nm-wrap').forEach((c) => suivreLeBord(c));
+}
+
 function texteCarte(v) {
-  return v === null || v === undefined ? '' : escHtml(String(v));
+  return v === null || v === undefined ? '' : escHtml(phraseDite(v));
 }
 
 // La phrase d'une carte qui n'a rien à montrer : celle du payload d'abord.
@@ -3568,8 +3614,19 @@ function videCarte(d, defaut) {
   return `<div class="rendu-vide">${texteCarte((d && d.vide_txt) || defaut)}</div>`;
 }
 
-function noteCarte(d) {
-  return d && d.note ? `<div class="rendu-note">${texteCarte(d.note)}</div>` : '';
+/* La note d'une carte. Quand elle finit par sa phrase de dates et de source
+   (`subtitle`), celle-ci se lit à la demande, sous « Détail et source ».
+   `dedans` : la note s'écrit déjà dans ce détail, elle n'en ouvre pas un autre. */
+const phraseDeCarte = (d) => (d && typeof d.subtitle === 'string' ? d.subtitle.trim() : '');
+function noteSeule(d) {
+  const phrase = phraseDeCarte(d);
+  let note = d && d.note ? String(d.note) : '';
+  if (phrase && note.trim().endsWith(phrase)) note = note.trim().slice(0, -phrase.length).replace(/[\s—–·-]+$/u, '');
+  return note ? `<div class="rendu-note">${texteCarte(note)}</div>` : '';
+}
+function noteCarte(d, dedans = false) {
+  const phrase = phraseDeCarte(d) && `<div class="subtitle">${texteCarte(phraseDeCarte(d))}</div>`;
+  return noteSeule(d) + (dedans ? phrase : detailEtSourceHtml(phrase));
 }
 
 /* Une charge illisible, ou qui répond qu'elle ne sait pas ({error}) : la
@@ -3691,6 +3748,15 @@ function etincelle(valeurs, opts) {
   while (v[dernier] === null) dernier -= 1;
   const ligneObjectif = obj === null ? '' : `<line class="rendu-etincelle-objectif" x1="0" x2="${L}"
       y1="${y(obj).toFixed(1)}" y2="${y(obj).toFixed(1)}"/>`;
+  /* `large` : toute la largeur de la carte. Le dessin s'étire, ses traits non ;
+     le dernier point est un trait sans longueur, à bouts ronds — un cercle
+     s'étirerait avec le dessin. */
+  if (o.large) {
+    return `<svg class="rendu-etincelle rendu-etincelle-large" viewBox="0 0 ${L} ${H}" preserveAspectRatio="none"
+      style="--c:var(--accent)" aria-hidden="true">${ligneObjectif}
+      <path d="${chemin.trim()}"/><path class="rendu-etincelle-point" d="M${x(dernier).toFixed(1)},${
+  y(v[dernier]).toFixed(1)} h.01"/></svg>`;
+  }
   return `<svg class="rendu-etincelle" viewBox="0 0 ${L} ${H}" width="${L}" height="${H}"
       style="--c:${varEtat(o.etat || 'neutre')}" aria-hidden="true">${ligneObjectif}
       <path d="${chemin.trim()}"/><circle cx="${x(dernier).toFixed(1)}" cy="${y(v[dernier]).toFixed(1)}" r="2.6"/></svg>`;
@@ -3735,8 +3801,23 @@ function renderJauge(el, d, key, grand = false) {
   const valeur = d.valeur_txt !== undefined && d.valeur_txt !== null
     ? d.valeur_txt : fmtValeur(nombreCarte(d.value), d.format, d.decimales);
   const etat = d.etat || jugerRepere(d.value, d.repere);
-  const pastille = d.etat_txt ? pastilleEtat(etat || 'neutre', d.etat_txt)
-    : (d.repere && etat ? pastilleEtat(etat, texteRepere(d.repere)) : '');
+  const dit = d.etat_txt || (d.repere && etat ? texteRepere(d.repere) : '');
+  // Sur sa carte : le chiffre, sa courbe en grand, et son repère en toutes lettres (core.js, chiffreDeCarteHtml).
+  const carte = grand ? null : carteDe(el);
+  if (carte) {
+    const courbe = etincelle(d.serie, { objectif: d.objectif, largeur: 240, hauteur: 46, large: true });
+    // Une fourchette dit déjà que le chiffre est une estimation. Un repère long montre son seuil ; ses mots, au détail.
+    const phrase = String(dit).charAt(0).toUpperCase() + String(dit).slice(1);
+    const seuil = phrase.length > 48 ? phrase.split(/,\s+(?![^()]*\))/)[0] : phrase;
+    const repere = !dit || (d.etat_txt && fourchetteDite(d.subtitle)) ? ''
+      : `<p class="chiffre-repere"${['mauvais', 'moyen'].includes(etat) ? ` data-hors style="--c:${varEtat(etat)}"` : ''}>${
+        texteCarte(seuil)}</p>`;
+    el.innerHTML = chiffreDeCarteHtml(carte, d, { valeur, poser: texteCarte, evolution, courbe,
+      piste: courbe ? '' : jaugeHtml(d), repere,
+      note: (repere && seuil !== phrase ? `<div class="subtitle">${texteCarte(phrase)}</div>` : '') + noteSeule(d) });
+    return;
+  }
+  const pastille = dit ? pastilleEtat(etat || 'neutre', dit) : '';
   el.innerHTML = `<div class="rendu-tuile"${grand ? ' data-grand' : ''}>
       <div class="rendu-tuile-haut">
         <div class="big" style="--large:${largeurDuChiffre(valeur)}">${texteCarte(valeur)}<span class="unit">${
@@ -3802,6 +3883,7 @@ function cascadeHtml(c, grand = false) {
 function renderCascade(el, d, key, grand = false) {
   if (carteSansRendu(el, d)) return;
   el.innerHTML = (cascadeHtml(d, grand) || videCarte(d, 'Aucune étape à montrer.')) + noteCarte(d);
+  estomperLesBords(el);
 }
 
 /* ── La chaleur : une grille lignes × colonnes ────────────────────────────
@@ -3809,6 +3891,76 @@ function renderCascade(el, d, key, grand = false) {
    sans valeur (`null`) dit le mot du payload (`vide_txt`, « — » sinon) —
    une case vide n'est pas un zéro, et ce n'est pas au core de dire
    pourquoi elle l'est. */
+/* Une ligne de huit chiffres au plus, chacun sa précision (la journée en
+   cours) : des chiffres côte à côte, pas une grille de couleurs. Le nom de
+   la colonne, la valeur, ce qu'elle a fait (`ecart_txt`), face à quoi
+   (`repere_txt`) ; sans ces deux champs, `sous_txt` les donne. La couleur
+   d'état ne teint que l'écart. Le nom de la ligne, une date, se lit à côté du
+   titre de la partie ; les phrases entières, la légende et la note, derrière
+   « Comparaisons et sources ». */
+const ECART_EN_TETE = /^([+\-−–=]\s?\d[\d\s.,]*(?:\s?(?:%|pts?|points?)(?![\p{L}]))?)\s*(.*)$/u;
+function ecartEtRepere(c) {
+  if (c.ecart_txt || c.repere_txt) return [c.ecart_txt || '', c.repere_txt || ''];
+  const bouts = String(c.sous_txt ?? '').split(/\s+·\s+/).map((x) => x.trim()).filter(Boolean);
+  const k = bouts.findIndex((x) => ECART_EN_TETE.test(x));
+  if (k < 0) return ['', bouts.join(' · ')];
+  const [, ecart, suite] = ECART_EN_TETE.exec(bouts[k]);
+  return [ecart.trim(), suite || bouts.find((_x, i) => i !== k) || ''];
+}
+
+/* Des chiffres côte à côte : le nom, le nombre et son unité en léger, ce
+   qu'il a fait, teinté de son état, et face à quoi, puis une ligne grise.
+   `chiffres` : [{nom, valeur, unite, ecart, repere, ligne, etat, titre}] — une
+   valeur sans nombre (« rien », « non mesuré ») se lit en mots. Les cartes
+   composées d'une instance (web/cartes) s'en servent aussi. */
+function chiffresEnLigneHtml(chiffres, classe = '') {
+  const un = (c) => {
+    const val = String(c.valeur === undefined || c.valeur === null ? '—' : c.valeur);
+    const m = /^([^\d]*\d[\d\s.,]*?)(\s*[^\d\s.,].*)?$/u.exec(val);
+    const unite = [m && m[2] ? m[2].trim() : '', c.unite].filter(Boolean).join(' ');
+    return `<div class="${classe}rendu-mesure" style="--c:${varEtat(c.etat || 'neutre')}"${
+      c.titre ? ` title="${texteCarte(c.titre)}"` : ''}${c.vide ? ' data-vide' : ''}><span class="rendu-mesure-nom">${
+      texteCarte(c.nom)}</span><b${m || val === '—' ? '' : ' data-mot'}>${texteCarte(m ? m[1] : val)}${
+      unite ? `<span class="rendu-mesure-unite"> ${texteCarte(unite)}</span>` : ''}</b>${c.ecart || c.repere
+      ? `<small>${c.ecart ? `<span class="rendu-mesure-ecart">${texteCarte(c.ecart)}</span> ` : ''}${texteCarte(c.repere)}</small>` : ''}${
+      c.ligne ? `<small>${texteCarte(c.ligne)}</small>` : ''}</div>`;
+  };
+  const n = chiffres.length;
+  const cols = n <= 4 ? Math.max(1, n) : (n % 3 === 0 || n === 5 ? 3 : 4);
+  return `<div class="rendu-mesures" style="--cols:${cols}">${chiffres.map(un).join('')}</div>`;
+}
+
+function mesuresHtml(d, cols, ligne, rang, vide) {
+  const cases = chiffresEnLigneHtml(cols.map((nom, j) => {
+    const c = rang[j];
+    if (!c || typeof c !== 'object') return { nom, valeur: vide, vide: true };
+    const [ecart, repere] = ecartEtRepere(c);
+    return { nom, ecart, repere, etat: c.etat, titre: c.titre, valeur: c.valeur_txt !== undefined && c.valeur_txt !== null
+      ? c.valeur_txt : fmtValeur(nombreCarte(c.valeur), d.format, d.decimales) };
+  }), 'rendu-chaleur-case ');
+  const phrases = cols.map((nom, j) => (rang[j] && rang[j].sous_txt
+    ? `<li><b>${texteCarte(nom)}</b> ${texteCarte(rang[j].sous_txt)}</li>` : '')).join('');
+  return `<p class="rendu-mesures-quand">${texteCarte(ligne)}</p>${cases}${
+    detailEtSourceHtml(`<ul class="rendu-mesures-suite">${phrases}</ul>${legendeCarte(d.legende)}${noteCarte(d, true)}`, 'Comparaisons et sources')}`;
+}
+
+// La date de ces chiffres se lit à côté du titre de la partie, quand il est aussi celui de la carte.
+function direAuTitre(el) {
+  const quand = el.querySelector('.rendu-mesures-quand');
+  const carte = carteDe(el);
+  const tete = carte && carte.classList.contains('nom-dit') ? carte.previousElementSibling : null;
+  if (!quand || !tete || !tete.classList.contains('section-head')) return;
+  let suite = tete.querySelector('.section-suite');
+  if (!suite) {
+    suite = document.createElement('span');
+    suite.className = 'section-suite';
+    tete.appendChild(suite);
+  }
+  if (!suite.dataset.dite) suite.dataset.dite = suite.textContent;
+  suite.textContent = [suite.dataset.dite, quand.textContent].filter(Boolean).join(' · ');
+  quand.hidden = true;
+}
+
 function renderChaleur(el, d) {
   if (carteSansRendu(el, d)) return;
   const cols = Array.isArray(d.colonnes) ? d.colonnes : [];
@@ -3819,6 +3971,17 @@ function renderChaleur(el, d) {
   }
   const cellules = Array.isArray(d.cellules) ? d.cellules : [];
   const vide = d.vide_txt === undefined || d.vide_txt === null ? '—' : d.vide_txt;
+  const seule = Array.isArray(cellules[0]) ? cellules[0] : [];
+  if (lignes.length === 1 && cols.length <= 8 && seule.some((c) => c && (c.sous_txt || c.ecart_txt))) {
+    el.innerHTML = mesuresHtml(d, cols, lignes[0], seule, vide);
+    direAuTitre(el);
+    return;
+  }
+  // Des cases qui disent leur précision se lisent en tableau : seul un état
+  // qui juge teinte son chiffre. Sans précision, la couleur du fond parle.
+  const dites = cellules.some((r) => Array.isArray(r) && r.some((c) => c && c.sous_txt));
+  const teinte = (c) => (dites && !/^(?:bon|fait|atteint|mauvais|retard|bloque|moyen|attention)$/.test(c.etat || '')
+    ? 'var(--text)' : varEtat(c.etat || 'neutre'));
   const tete = `<div class="rendu-chaleur-coin"></div>${cols.map((c) => `<div class="rendu-chaleur-col">${
     texteCarte(c)}</div>`).join('')}`;
   const corps = lignes.map((lib, i) => {
@@ -3828,14 +3991,16 @@ function renderChaleur(el, d) {
       if (!c || typeof c !== 'object') return `<div class="rendu-chaleur-case" data-vide>${texteCarte(vide)}</div>`;
       const val = c.valeur_txt !== undefined && c.valeur_txt !== null ? c.valeur_txt
         : fmtValeur(nombreCarte(c.valeur), d.format, d.decimales);
-      return `<div class="rendu-chaleur-case" style="--c:${varEtat(c.etat || 'neutre')}"${
+      return `<div class="rendu-chaleur-case" style="--c:${teinte(c)}"${
         c.titre ? ` title="${texteCarte(c.titre)}"` : ''}><b>${texteCarte(val)}</b>${
         c.sous_txt ? `<small>${texteCarte(c.sous_txt)}</small>` : ''}</div>`;
     }).join('');
     return `<div class="rendu-chaleur-ligne">${texteCarte(lib)}</div>${cases}`;
   }).join('');
-  el.innerHTML = `<div class="rendu-chaleur-defile"><div class="rendu-chaleur" style="--n:${cols.length}">${
-    tete}${corps}</div></div>${legendeCarte(d.legende)}${noteCarte(d)}`;
+  const suite = `${legendeCarte(d.legende)}${noteCarte(d, dites)}`;
+  el.innerHTML = `<div class="rendu-chaleur-defile"${dites ? ' data-dites' : ''}><div class="rendu-chaleur" style="--n:${cols.length}">${
+    tete}${corps}</div></div>${dites ? detailEtSourceHtml(suite) : suite}`;
+  estomperLesBords(el);
 }
 
 /* ── Le classement ────────────────────────────────────────────────────────
@@ -3854,8 +4019,9 @@ function renderClassement(el, d) {
     const largeur = Math.max(0.8, Math.min(100, (100 * absolue(l)) / max));
     const val = l.valeur_txt !== undefined && l.valeur_txt !== null ? l.valeur_txt
       : fmtValeur(nombreCarte(l.valeur), d.format, d.decimales);
-    return `<li style="--c:${varEtat(l.etat || 'info')}">
-      <span class="rendu-classement-rang">${texteCarte(l.rang !== undefined && l.rang !== null ? l.rang : i + 1)}</span>
+    const rang = l.rang !== undefined && l.rang !== null ? l.rang : i + 1;
+    return `<li style="--c:${l.etat ? varEtat(l.etat) : 'var(--serie-1, var(--accent))'}">
+      ${rang === '' ? '' : `<span class="rendu-classement-rang">${texteCarte(rang)}</span>`}
       <div class="rendu-classement-corps">
         <div class="rendu-classement-haut"><span class="rendu-classement-lib">${texteCarte(l.libelle)}</span>
           ${l.chip ? `<span class="rendu-puce" style="--c:${varEtat(l.chip_etat || 'neutre')}">${texteCarte(l.chip)}</span>` : ''}
@@ -4338,7 +4504,7 @@ function renderMensuel(el, d, key) {
     };
   }
   renderTable(el, table, key);
-  if (d.note) el.insertAdjacentHTML('beforeend', `<div class="chart-note">${escHtml(d.note)}</div>`);
+  if (d.note) el.insertAdjacentHTML('beforeend', `<div class="chart-note">${phraseHtml(d.note)}</div>`);
 }
 
 registerCard('mensuel', (el, d, key) => renderMensuel(el, d, key), { largeur: 12 });

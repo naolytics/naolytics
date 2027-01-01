@@ -93,6 +93,12 @@ ETATS_ABONNEMENT = ("essai", "a_souscrire", "actif", "en_echec")
 ETATS_A_RAPPELER = ("a_souscrire", "en_echec")
 # Un prix par utilisateur au-delà n'en est pas un (centimes, hors taxes).
 PRIX_MAX = 10000000
+# La contribution mensuelle d'une licence particulière, telle que la clé la dit
+# (`demande`, `statut`) et telle que le cockpit la lit (`etat`) : la question
+# viendra à son jour, elle est posée, un montant se reconduit, ou son dernier
+# prélèvement a échoué. Aucun de ces états n'arrête rien : l'arrêt est celui
+# de la clé.
+ETATS_CONTRIBUTION = ("a_venir", "a_choisir", "actif", "en_echec")
 
 # Les raisons d'une clé non valable — les mêmes mots dans le refus du
 # cockpit, le verdict du juge et le message du marqueur.
@@ -279,6 +285,49 @@ def etat_abonnement(abonnement, maintenant=None):
         return None
 
 
+def _contribution(v):
+    """La revendication `contribution` d'une clé, normalisée — `{"demande"
+    (date, ou None : aucune question à venir), "statut"
+    (`STATUTS_ABONNEMENT`)}` —, ou None : la clé n'en porte pas, ou elle ne
+    se lit pas. Jamais un montant : la clé est versionnée dans le dépôt.
+    Jamais d'exception."""
+    if not isinstance(v, dict) or v.get("statut") not in STATUTS_ABONNEMENT:
+        return None
+    demande = v.get("demande")
+    jour = _date_iso(demande)
+    if demande is not None and jour is None:
+        return None
+    return {"demande": jour, "statut": v["statut"]}
+
+
+def etat_contribution(contribution, maintenant=None):
+    """Où en est la contribution à l'instant `maintenant` — `{"etat"
+    (`ETATS_CONTRIBUTION`), "statut", "demande" (AAAA-MM-JJ, le jour de la
+    question, ou None)}` —, ou None sans contribution. `contribution` : la
+    revendication normalisée d'une clé, ou sa forme écrite (un verdict
+    gardé). La question se pose le jour `demande`, lu en UTC comme l'arrêt ;
+    sans date et sans prélèvement, rien n'est demandé. Jamais d'exception."""
+    try:
+        if not isinstance(contribution, dict) \
+                or contribution.get("statut") not in STATUTS_ABONNEMENT:
+            return None
+        statut, demande = contribution["statut"], contribution.get("demande")
+        if isinstance(demande, datetime):
+            demande = demande.date()
+        if not isinstance(demande, date):
+            demande = _date_iso(demande)
+        if statut != "aucun":
+            etat = statut
+        elif demande is not None and demande <= _maintenant(maintenant).date():
+            etat = "a_choisir"
+        else:
+            etat = "a_venir"
+        return {"etat": etat, "statut": statut,
+                "demande": demande.isoformat() if demande is not None else None}
+    except Exception:  # noqa: BLE001 — une question qui ne se calcule pas se tait
+        return None
+
+
 def prix_en_euros(centimes):
     """« 12 € » ou « 12,50 € » d'un prix en centimes (None → None)."""
     if not _entier(centimes) or centimes < 0:
@@ -341,6 +390,9 @@ def _lire_jwt(parts):
     abonnement = _abonnement(p.get("abonnement"))
     if abonnement is not None:
         info["abonnement"] = abonnement
+    contribution = _contribution(p.get("contribution"))
+    if contribution is not None:
+        info["contribution"] = contribution
     return info
 
 
@@ -366,10 +418,10 @@ def lire(cle):
     """La forme normalisée d'une clé, SANS vérifier sa signature :
     `{"format": "jwt"|"dc1", "instance_id", "tier", "fin" (date), "arret"
     (datetime UTC), "iat" (datetime UTC), "nbf" (datetime UTC|None),
-    "jti", "kid"}` — plus `"abonnement"` (`_abonnement`) quand la clé est
-    celle d'un abonnement — ou None si elle est illisible (découpage,
-    base64url, en-tête, `alg`, `typ`, `kid`, `iss`, `sub`, dates). Jamais
-    d'exception."""
+    "jti", "kid"}` — plus `"abonnement"` (`_abonnement`) ou
+    `"contribution"` (`_contribution`) quand la clé en porte — ou None si
+    elle est illisible (découpage, base64url, en-tête, `alg`, `typ`, `kid`,
+    `iss`, `sub`, dates). Jamais d'exception."""
     try:
         seg = _segments(cle)
         if seg is None:
@@ -602,6 +654,11 @@ def message_abonnement(etat):
         if not fin:
             return "licence valide : essai gratuit"
         return "licence valide : essai gratuit jusqu'au %s" % fin
+    if etat.get("etat") == "a_souscrire" and prix is None:
+        # Sans prix dans la clé, l'abonnement se prépare avec l'éditeur : la
+        # page Licence dit comment.
+        return ("essai gratuit terminé le %s ; pour continuer, un superadmin trouve la marche à "
+                "suivre dans le cockpit (Administration › Licence)" % fin)
     if etat.get("etat") == "a_souscrire":
         return ("abonnement à souscrire : l'essai gratuit a pris fin le %s ; pour continuer, "
                 "un superadmin souscrit l'abonnement%s dans le cockpit (Administration › "
@@ -627,7 +684,8 @@ def periode_dite(fin, abonnement=None, maintenant=None):
         return ("essai gratuit jusqu'au %s" % etat["essai_fin"] if etat["essai_fin"]
                 else "essai gratuit")
     if etat["etat"] == "a_souscrire":
-        return "essai gratuit terminé le %s, abonnement à souscrire" % etat["essai_fin"]
+        return "essai gratuit terminé le %s%s" % (
+            etat["essai_fin"], "" if etat["prix"] is None else ", abonnement à souscrire")
     if etat["etat"] == "en_echec":
         return "abonnement en cours, dernier prélèvement en échec"
     return "abonnement en cours"
@@ -651,9 +709,14 @@ def rappel_abonnement(etat):
                         "dans le cockpit (Administration › Licence) ; ne refuse ni ne retarde "
                         "rien pour cela"}
     prix = prix_en_euros(etat.get("prix"))
-    tarif = (" (%s HT par utilisateur et par mois)" % prix) if prix else ""
-    return {"message": "l'essai gratuit a pris fin le %s et l'abonnement n'est pas souscrit%s" % (
-                etat.get("essai_fin"), tarif),
+    if prix is None:
+        # L'abonnement se prépare avec l'éditeur : rien ne se souscrit d'ici.
+        return {"message": "l'essai gratuit a pris fin le %s" % etat.get("essai_fin"),
+                "todo": "dis-le à l'utilisateur : pour continuer, un superadmin trouve la marche à "
+                        "suivre dans le cockpit (Administration › Licence) ; tu ne souscris rien "
+                        "toi-même, et tu ne refuses ni ne retardes rien pour cela"}
+    return {"message": "l'essai gratuit a pris fin le %s et l'abonnement n'est pas souscrit (%s HT "
+                       "par utilisateur et par mois)" % (etat.get("essai_fin"), prix),
             "todo": "dis à l'utilisateur que la licence demande de souscrire l'abonnement pour "
                     "continuer : un superadmin le fait dans le cockpit (Administration › "
                     "Licence) ; tu ne le souscris jamais toi-même, et tu ne refuses ni ne "

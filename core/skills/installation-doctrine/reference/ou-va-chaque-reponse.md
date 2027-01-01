@@ -28,6 +28,10 @@ superadmin. Elle s'écrit en entier : la modifier, c'est écrire la section
 entière, qui remplace la précédente (relation `remplace`) — elle ne se
 complète ni ne se contredit.
 
+Ce que tu écris en base est court : `CLAUDE.md`, § 2, « Comment tu écris »,
+donne la forme d'une règle, d'un piège et d'une décision, et leur longueur.
+Plus long, c'est refusé. Seul l'import garde les textes comme ils sont.
+
 `docs/00-instance.md` ne porte que ce qui n'a pas encore bougé. Avant le
 premier compte, ce que tu apprends du cadre s'y écrit, sous le titre de
 sa section ; l'import le passe ensuite en base et ne laisse sous chaque
@@ -53,9 +57,9 @@ d'y veiller.
 | Une jointure ou un regroupement que plusieurs KPI en SQL refont, une fois l'installation finie | une table calculée, par le connecteur (`table_calculee`), sous le compte de qui fait évoluer la BI | les tables que tu construis pendant l'installation : elles s'écrivent dans `etl/` |
 | Qui tranche quoi, par domaine | en base, la section « Qui décide de quoi » du cadre (`cadre/qui-decide-de-quoi`) : un domaine au nom court, en gras, son autorité — un rôle, ou plusieurs séparés par « ; » —, une ligne par domaine (`- **Finance** : la direction financière`), la forme que lisent l'import et les mandats | un nom |
 | Qui a mandat pour écrire du « décidé », et décide des règles d'un périmètre | un mandat en base, sur le compte de chaque responsable du domaine, accordé par un superadmin : au cockpit, dans sa session, en nommant les responsables du groupe (Administration › Groupes), où il range aussi les comptes dont les règles reviennent à ce groupe — c'est lui qui le fait, jamais toi — ou, pour un domaine sans groupe, par la commande `mandat` que tu lui imprimes et qu'il joue dans son terminal | le dépôt |
-| Une décision qui change une définition, un chiffre, une convention | en base : avant → après, raison, effet sur les calibrations ; en « décidé » sous le compte de qui décide du domaine (`reference/consolider.md`) — sinon « déclaré », l'autorité nommée (un rôle que « Qui décide de quoi » nomme) | `docs/00-journal.md` |
+| Une décision qui change une définition, un chiffre, une convention | en base : ce qui s'applique, puis « Pourquoi : » la raison, ce qui valait avant, l'effet sur les calibrations ; en « décidé » sous le compte de qui décide du domaine (`reference/consolider.md`) — sinon « déclaré », l'autorité nommée (un rôle que « Qui décide de quoi » nomme) | `docs/00-journal.md` |
 | Un changement de convention, en base | une version qui complète l'ancienne (`complete`), avec sa validité : l'ancienne reste vraie pour sa période | `remplace`, qui la retirerait de sa période aussi |
-| Une erreur réutilisable | en base, une entrée `piege/…` : symptôme → cause → règle → contrôle, avec les tables qu'elle touche — seul un piège que cite une détection de `bi/doctrine.py` reste dans `docs/00-instance.md` (plus bas) ; générique, proposée au core une fois le texte exact lu par le client et son oui donné : `python3 -m core.remontee --nature piege` | un exemple révélateur, un texte que le client n'a pas lu |
+| Une erreur réutilisable | en base, une entrée `piege/…` : ce qui trompe et pourquoi, puis « À faire : » la règle et comment la vérifier, avec les tables qu'elle touche — seul un piège que cite une détection de `bi/doctrine.py` reste dans `docs/00-instance.md` (plus bas) ; générique, proposée au core une fois le texte exact lu par le client et son oui donné : `python3 -m core.remontee --nature piege` | un exemple révélateur, un texte que le client n'a pas lu |
 | Les questions de la direction | mot pour mot, dans l'onglet de l'unité qu'elles concernent (la question propre d'un onglet, troisième élément de `TABS` dans `bi/registry.py`) ou dans l'entrée de la direction, puis la recette | une question qui trahit un projet confidentiel |
 | Le premier tableau, tant qu'il se discute | un artefact dans le Claude de la personne (`reference/premier-tableau.md`) | le dépôt ; un lien ouvert à qui le détient |
 | Un tableau converti | des KPI en SQL et un tableau, en base, au compte de qui l'a converti | le dépôt, sauf pour le tableau d'une unité (plus bas) |
@@ -156,10 +160,11 @@ la nature n'est pas « déclaré » la porte entre guillemets français,
   base ne porte : le linter numérote un titre sans numéro à la suite de
   ceux qui le précèdent (`CLAUDE.md`, § 3).
 
-Un piège s'écrit symptôme → cause → règle → contrôle, daté, avec sa
-provenance, sa famille générique (`docs/method/traps/`) et les tables
-qu'il touche : en base, il se rappelle à chaque requête qui les lit. Ce
-qui est générique peut se proposer au core, sans les noms locaux : tu
+Un piège dit ce qui trompe (le symptôme) et pourquoi (la cause), puis
+« À faire : » la règle et comment la vérifier (le contrôle). Il nomme sa
+famille générique (`docs/method/traps/`), s'il en a une, et les tables qu'il
+touche : en base, il se rappelle à chaque requête qui les lit. Ce qui
+est générique peut se proposer au core, sans les noms locaux : tu
 montres au client le titre et le texte exacts qui partiraient, et tu
 n'envoies qu'avec son oui
 (`python3 -m core.remontee --nature piege --titre "…" --fichier <texte.md>`) ;

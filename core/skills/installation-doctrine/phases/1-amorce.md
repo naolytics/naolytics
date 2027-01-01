@@ -31,7 +31,7 @@ démonstration, ni cockpit local, ni compte — la suite se passe en ligne.
   --dry-run --json` montre tout ce qui monterait). Une fois le cockpit
   en ligne s'y ajoute, chaque jour, le nombre de ses comptes : deux
   entiers — les personnes, les comptes techniques —, jamais un nom ni
-  une adresse ; l'abonnement compte le premier. Rien de l'entreprise. Si
+  une adresse. Rien de l'entreprise. Si
   une entreprise cliente a émis l'invitation, elle en voit l'état, daté
   au jour — lien ouvert, installation commencée, terminée ou interrompue
   —, comme la page de l'invitation l'a dit ; le nom de qui l'invite — la
@@ -79,11 +79,12 @@ démonstration, ni cockpit local, ni compte — la suite se passe en ligne.
    fin de la période, le dernier jour servi. Tu dis au client ce qu'est
    cette clé : la licence de son instance, liée à elle auprès de
    Naolytics ; versionnée dans son dépôt, elle ne se retire pas et ne se
-   recopie nulle part ailleurs. À l'abonnement, `etat` dit l'essai gratuit
-   et sa fin : tu dis cette date au client, et qu'il souscrit l'abonnement
-   avant elle pour continuer (Administration › Licence, une fois le cockpit
-   en ligne). La clé se renouvelle d'elle-même, dans les trente jours avant
-   la fin de sa période ; la synchro la rapporte et la commite. Sans clé
+   recopie nulle part ailleurs. Tu dis au client la date que `etat` donne :
+   la fin de l'essai gratuit, ou celle de la période. La suite se lit et se
+   décide dans le cockpit, une fois en ligne (Administration › Licence) :
+   c'est à lui de le faire, et tu ne conseilles aucun montant. Tant que
+   Naolytics tient la licence pour à jour, la clé se renouvelle d'elle-même
+   avant la fin de sa période ; la synchro la rapporte et la commite. Sans clé
    valable, le cockpit,
    le MCP, les tables calculées, le rejeu de calibration, le contrôle des
    KPI validés, celui des règles mesurées et le rapport de conformité

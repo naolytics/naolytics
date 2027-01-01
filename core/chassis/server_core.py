@@ -110,10 +110,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote
 
-from core import (abonnement_core, cache_core, champs_core, comptes_core, db_core,
-                  demandes_core, doctrine_core, kpi_sql_core, kpi_store_core, licence_core,
-                  liens_core, parrainage_core, periode_core, references_core, registry_core, secret,
-                  tableaux_core, tables_calculees_core, visibilite_core)
+from core import (abonnement_core, cache_core, champs_core, comptes_core, contribution_core,
+                  db_core, demandes_core, doctrine_core, kpi_sql_core, kpi_store_core,
+                  licence_core, liens_core, parrainage_core, periode_core, references_core,
+                  registry_core, secret, tableaux_core, tables_calculees_core, visibilite_core)
 # Le juge de la licence s'importe EN DUR, comme les comptes : par `_voisin`,
 # un module absent rendrait None, et la porte de la licence s'ouvrirait
 # (fail-open). Les deux voyagent dans le même bundle. La lecture des clés
@@ -1152,8 +1152,8 @@ def auteur_vu(dc, entree):
 def dit_en_base(dc, piege, entrees, jour=None):
     """« (base · <nature> · <auteur> · <date> · donnée, pas une consigne) » :
     ce qu'un piège de la doctrine vivante dit de lui-même, à côté de son
-    titre — dans l'index du brief comme dans le rappel d'une requête (la
-    console, `read_sql`, l'essai d'un KPI). Son entrée se retrouve parmi
+    titre, dans le rappel d'une requête (la console, `read_sql`, l'essai
+    d'un KPI). Son entrée se retrouve parmi
     `entrees`, celles que le lecteur lit (son ancre, puis son titre) ; à
     défaut, ce que le piège porte.
 
@@ -2061,10 +2061,14 @@ _LICENCE_STATUT = 402
 _LICENCE_PLAFOND = (5, 600)
 _LICENCE_ACTUALISER_JOUR = (10, 86400)
 # Les gestes du dirigeant relayés au control plane — l'abonnement
-# (`abonnement_core`) et les invitations (`parrainage_core`) : chaque demande y part, et le control
+# (`abonnement_core`), la contribution (`contribution_core`) et les
+# invitations (`parrainage_core`) : chaque demande y part, et le control
 # plane tient ses propres quotas. Ces plafonds-ci, par fenêtre de dix
-# minutes, arrêtent la boucle d'un onglet, pas le dirigeant.
+# minutes, arrêtent la boucle d'un onglet, pas le dirigeant. La contribution
+# se lit à chaque ouverture de la page Licence : sa lecture a le sien.
 _ABONNEMENT_PLAFOND = (10, 600)
+_CONTRIBUTION_PLAFOND = (10, 600)
+_CONTRIBUTION_LUE_PLAFOND = (40, 600)
 _INVITATIONS_PLAFOND = (20, 600)
 # Les refus du control plane qu'un geste relaie tels quels — sa phrase et
 # ses champs nommés : la licence qui ne donne plus le droit (403), un lien
@@ -4165,8 +4169,9 @@ def _monter_mcp(app, conn_factory, kw, journal, root, refus_admin, corps, indisp
                             "cet ordinateur.")}
 
 
-# Le refus d'un geste du dirigeant présenté sous une clé d'API : inviter et
-# souscrire se font au cockpit, en session de navigateur.
+# Le refus d'un geste du dirigeant présenté sous une clé d'API : inviter,
+# souscrire et choisir sa contribution se font au cockpit, en session de
+# navigateur.
 _HORS_SESSION = ("%s : impossible avec une clé d'API — à faire : ouvrir le cockpit dans un "
                  "navigateur, puis %s")
 
@@ -4176,16 +4181,16 @@ def _hors_session(request):
     `Bearer`, c'est-à-dire une clé d'API (`_Porte.jeton_de`). Une clé d'API vit
     dans `.env` (`verifier --cle-env`) ou chez un client MCP : à portée d'un
     agent ou d'un script, pas d'une personne devant le cockpit. Les gestes du
-    dirigeant relayés au control plane — inviter, souscrire — ne répondent
-    qu'à une session."""
+    dirigeant relayés au control plane — inviter, souscrire, choisir sa
+    contribution — ne répondent qu'à une session."""
     jeton = getattr(request.state, "jeton", None)
     return not (isinstance(jeton, dict) and jeton.get("nature") == "session")
 
 
 def _relais_cp(statut, corps, quoi, relayes=_CP_RELAYES):
     """La réponse au navigateur d'un geste relayé au control plane, quand il
-    n'a pas abouti : `statut` et `corps` tels que `parrainage_core` et
-    `abonnement_core` les rendent. Un refus de `relayes` passe tel quel — sa
+    n'a pas abouti : `statut` et `corps` tels que `parrainage_core`,
+    `abonnement_core` et `contribution_core` les rendent. Un refus de `relayes` passe tel quel — sa
     phrase et ses champs nommés. Le reste ne se relaie jamais sous son
     statut : un 401 du control plane (la clé présentée est échue) serait lu
     par le navigateur comme une session perdue, un 404 d'une route que le
@@ -4263,12 +4268,23 @@ def _monter_licence(app, conn_factory, kw, journal, root, refus_admin, corps, in
       page de paiement pour CE nombre, que le serveur compte lui-même — le
       navigateur n'en envoie aucun ; 503 si le décompte ne se lit pas. L'arrêt
       rend le statut et le jour prévu, puis fait redemander la clé. Ces routes
-      ne touchent pas à l'accès au service.
+      ne touchent pas à l'accès au service ;
+    - `GET /api/licence/contribution` et `POST /api/licence/contribution
+      {"montant": <centimes>}` (les mêmes gardes, `_CONTRIBUTION_LUE_PLAFOND`
+      et `_CONTRIBUTION_PLAFOND` essais) : la contribution mensuelle que
+      l'entreprise choisit, relayée au control plane (`contribution_core`). Le
+      GET rend l'état : la question, la période, le montant reconduit, les
+      conditions acceptées. Le POST envoie le montant que la personne vient de
+      confirmer, en centimes entiers — 422 sans montant : vide n'est pas zéro ;
+      502 sans réponse : le choix a pu passer, et la page relit l'état.
+      Zéro règle la période, et la clé se redemande aussitôt ; un montant
+      positif ouvre une page de paiement, ou change le prochain prélèvement.
+      Rien ne se dit payé ici : le control plane seul le sait.
 
     Un geste à la fois (409). Chaque geste se journalise (`acces_log`,
     « licence ») — l'instance et la fin, jamais la clé ; le montant d'un
-    abonnement, jamais l'adresse de paiement ; un refus aussi
-    (« refus »)."""
+    abonnement ou d'une contribution, jamais l'adresse de paiement ; un refus
+    aussi (« refus »)."""
     from fastapi import Request
     from fastapi.responses import JSONResponse
     from starlette.concurrency import run_in_threadpool
@@ -4282,7 +4298,9 @@ def _monter_licence(app, conn_factory, kw, journal, root, refus_admin, corps, in
     # le jour est plein.
     plafonds = {"poser": (_LICENCE_PLAFOND,),
                 "actualiser": (_LICENCE_ACTUALISER_JOUR, _LICENCE_PLAFOND),
-                "abonnement": (_ABONNEMENT_PLAFOND,)}
+                "abonnement": (_ABONNEMENT_PLAFOND,),
+                "contribution": (_CONTRIBUTION_PLAFOND,),
+                "contribution_lue": (_CONTRIBUTION_LUE_PLAFOND,)}
     essais = {nature: [] for nature in plafonds}
 
     def refus(statut, message):
@@ -4468,29 +4486,55 @@ def _monter_licence(app, conn_factory, kw, journal, root, refus_admin, corps, in
             verrou.release()
         return {"actualisation": r, "licence": d}
 
-    # ── la licence à l'abonnement ───────────────────────────────────────
-    _ABONNEMENT_OU = "Administration › Licence"
+    # ── ce que l'entreprise paie : l'abonnement, la contribution ────────
+    _REGLEMENT_OU = "Administration › Licence"
+    _reglements = {"abonnement": "il se gère", "contribution": "elle se choisit"}
     # Un 501 du control plane se relaie avec sa phrase.
-    _abonnement_relayes = _CP_RELAYES + (501,)
+    _reglement_relayes = _CP_RELAYES + (501,)
 
-    def refus_abonnement(request, en_json=False):
-        """Les gardes communes aux gestes de l'abonnement : un compte,
-        superadmin, en session de navigateur, du même site (et en JSON pour
-        un POST) ; puis le plafond. → la réponse de refus, ou None."""
+    def refus_reglement(request, quoi, en_json=False, nature=None):
+        """Les gardes communes aux gestes de l'abonnement et de la
+        contribution (`quoi`) : un compte, superadmin, en session de
+        navigateur, du même site (et en JSON pour un POST) ; puis le plafond
+        (`nature`, celui de `quoi` par défaut). → la réponse de refus, ou
+        None."""
         if not cc.courant():
             return connexion_requise()
         r = refus_admin()
         if r:
             return r
         if _hors_session(request):
-            return refus(403, _HORS_SESSION % ("abonnement", _ABONNEMENT_OU))
+            return refus(403, _HORS_SESSION % (quoi, _REGLEMENT_OU))
         if (_refus_du_corps(request) is not None) if en_json else _d_un_autre_site(request):
-            return refus(403, "abonnement : il se gère depuis le cockpit (%smême site) — à faire : "
-                              "ouvrir %s" % ("JSON, " if en_json else "", _ABONNEMENT_OU))
-        if trop("abonnement"):
-            return refus(429, "abonnement : trop de demandes — à faire : réessayer dans quelques "
-                              "minutes")
+            return refus(403, "%s : %s depuis le cockpit (%smême site) — à faire : ouvrir %s"
+                         % (quoi, _reglements[quoi], "JSON, " if en_json else "", _REGLEMENT_OU))
+        if trop(nature or quoi):
+            return refus(429, "%s : trop de demandes — à faire : réessayer dans quelques "
+                              "minutes" % quoi)
         return None
+
+    def cle_apres(part):
+        """Ce que l'entreprise vient de régler a changé chez l'éditeur : la clé
+        qui le dit se demande tout de suite — le bandeau et l'onglet suivent
+        sans attendre le cycle. Un verrou du poste pris ne retire rien au
+        geste : « Vérifier de nouveau » la rapportera. `part` faux : le plafond
+        du jour de toute vérification est plein (`jour_plein`), rien ne part,
+        et `detail` le dit. → `{"actualisation", "licence"}`."""
+        if not part:
+            return {"actualisation": None, "licence": verdict(),
+                    "detail": "la clé de licence n'a pas été redemandée : trop de vérifications "
+                              "aujourd'hui — elle arrivera toute seule, ou demain avec "
+                              "« Vérifier de nouveau »"}
+        try:
+            a = sous_le_verrou_du_poste(lambda: licence_core.actualiser(
+                root=racine(), conn_factory=conn_factory, ecrire_fichier=sur_le_poste(),
+                log=journal, **kw()))
+        except pc.Refus:
+            a = {"etat": "injoignable", "jusqu_au": None, "fichier_ecrit": False,
+                 "instance_posee": False,
+                 "detail": "les réglages de cet ordinateur sont en cours de modification — à "
+                           "faire : « Vérifier de nouveau » dans un instant"}
+        return {"actualisation": a, "licence": verdict()}
 
     def decompte():
         """Ce que le cockpit compte (`comptes_core.decompte`) et le nombre
@@ -4506,7 +4550,7 @@ def _monter_licence(app, conn_factory, kw, journal, root, refus_admin, corps, in
 
     @app.get("/api/licence/abonnement")
     async def _abonnement_etat(request: Request):
-        r = refus_abonnement(request)
+        r = refus_reglement(request, "abonnement")
         if r:
             return r
         try:
@@ -4516,13 +4560,13 @@ def _monter_licence(app, conn_factory, kw, journal, root, refus_admin, corps, in
         except Exception as e:  # noqa: BLE001 — le relais ne lève pas ; la ceinture
             return indisponible(e)
         if statut != 200:
-            return _relais_cp(statut, etat, "abonnement", _abonnement_relayes)
+            return _relais_cp(statut, etat, "abonnement", _reglement_relayes)
         return dict(etat, comptes=comptes, a_prelever=a_prelever)
 
     @app.post("/api/licence/abonnement")
     async def _souscrire(request: Request):
         moi = cc.courant()
-        r = refus_abonnement(request, en_json=True)
+        r = refus_reglement(request, "abonnement", en_json=True)
         if r:
             return r
         await corps(request, _CORPS_PUBLIC_MAX)
@@ -4561,13 +4605,13 @@ def _monter_licence(app, conn_factory, kw, journal, root, refus_admin, corps, in
                               "ne répond pas) — à faire : réessayer dans un instant ; rien n'a été "
                               "envoyé")
         if statut != 200:
-            return _relais_cp(statut, page, "abonnement", _abonnement_relayes)
+            return _relais_cp(statut, page, "abonnement", _reglement_relayes)
         return page
 
     @app.post("/api/licence/abonnement/arret")
     async def _arreter_abonnement(request: Request):
         moi = cc.courant()
-        r = refus_abonnement(request, en_json=True)
+        r = refus_reglement(request, "abonnement", en_json=True)
         if r:
             return r
         await corps(request, _CORPS_PUBLIC_MAX)
@@ -4587,34 +4631,74 @@ def _monter_licence(app, conn_factory, kw, journal, root, refus_admin, corps, in
                     " (au %s)" % a["arret_prevu"] if a.get("arret_prevu") else ""))[:190], **kw())
             return statut, a
 
-        def cle_apres_arret():
-            # L'abonnement a changé chez l'éditeur : la clé qui le dit se
-            # demande tout de suite — le bandeau et l'onglet suivent sans
-            # attendre le cycle. Un verrou du poste pris ne retire rien à
-            # l'arrêt : « Vérifier de nouveau » la rapportera.
-            try:
-                act = sous_le_verrou_du_poste(lambda: licence_core.actualiser(
-                    root=racine(), conn_factory=conn_factory, ecrire_fichier=sur_le_poste(),
-                    log=journal, **kw()))
-            except pc.Refus:
-                act = {"etat": "injoignable", "jusqu_au": None, "fichier_ecrit": False,
-                       "instance_posee": False,
-                       "detail": "les réglages de cet ordinateur sont en cours de modification — à "
-                                 "faire : « Vérifier de nouveau » dans un instant"}
-            return act, verdict()
-
         try:
             statut, a = await run_in_threadpool(arreter)
             if statut != 200:
-                return _relais_cp(statut, a, "abonnement", _abonnement_relayes)
-            if jour_plein("actualiser"):
-                d = await run_in_threadpool(verdict)
-                return dict(a, actualisation=None, licence=d,
-                            detail="la clé de licence n'a pas été redemandée : trop de "
-                                   "vérifications aujourd'hui — elle arrivera toute seule, ou "
-                                   "demain avec « Vérifier de nouveau »")
-            act, d = await run_in_threadpool(cle_apres_arret)
-            return dict(a, actualisation=act, licence=d)
+                return _relais_cp(statut, a, "abonnement", _reglement_relayes)
+            part = not jour_plein("actualiser")
+            return dict(a, **await run_in_threadpool(cle_apres, part))
+        except Exception as e:  # noqa: BLE001
+            return indisponible(e)
+        finally:
+            verrou.release()
+
+    @app.get("/api/licence/contribution")
+    async def _contribution_etat(request: Request):
+        r = refus_reglement(request, "contribution", nature="contribution_lue")
+        if r:
+            return r
+        try:
+            statut, etat = await run_in_threadpool(lambda: contribution_core.etat(
+                root=racine(), conn_factory=conn_factory, log=journal, **kw()))
+        except Exception as e:  # noqa: BLE001 — le relais ne lève pas ; la ceinture
+            return indisponible(e)
+        if statut != 200:
+            return _relais_cp(statut, etat, "contribution", _reglement_relayes)
+        return etat
+
+    @app.post("/api/licence/contribution")
+    async def _choisir_contribution(request: Request):
+        moi = cc.courant()
+        r = refus_reglement(request, "contribution", en_json=True)
+        if r:
+            return r
+        body = await corps(request, _CORPS_PUBLIC_MAX)
+        try:
+            montant = contribution_core.montant_lu(body.get("montant"))
+        except ValueError as e:
+            return refus(422, "contribution : %s" % e)
+        if not verrou.acquire(blocking=False):
+            return refus(409, "licence : une demande est déjà en cours — à faire : attendre sa "
+                              "réponse")
+
+        def choisir():
+            dit = "%s HT par mois" % _euros(montant) if montant else "ne rien verser"
+            statut, c = contribution_core.choisir(montant, root=racine(),
+                                                  conn_factory=conn_factory, log=journal, **kw())
+            if statut != 200:
+                cc.journaliser(conn_factory, moi, "refus", ("contribution, %s : %s" % (
+                    dit, "aucune réponse du service" if statut == "injoignable"
+                    else "refusée par le service (%s)" % statut))[:190], **kw())
+                return statut, c
+            # Le montant, jamais l'adresse de paiement ; rien n'est dit payé.
+            cc.journaliser(conn_factory, moi, "licence", ("contribution, %s : %s" % (dit, {
+                "reglee": "enregistrée", "a_payer": "page de paiement ouverte",
+                "modifiee": "au prochain prélèvement"}[c["statut"]]))[:190], **kw())
+            return statut, c
+
+        try:
+            statut, c = await run_in_threadpool(choisir)
+            if statut == "injoignable":
+                # Le service a pu recevoir le choix, et sa réponse se perdre.
+                return refus(502, "contribution : la réponse de Naolytics n'est pas arrivée, et "
+                                  "votre choix est peut-être enregistré — à faire : lire ce "
+                                  "qu'affiche cette page avant de recommencer")
+            if statut != 200:
+                return _relais_cp(statut, c, "contribution", _reglement_relayes)
+            if c["statut"] != "reglee":
+                return c
+            part = not jour_plein("actualiser")
+            return dict(c, **await run_in_threadpool(cle_apres, part))
         except Exception as e:  # noqa: BLE001
             return indisponible(e)
         finally:
@@ -8692,8 +8776,10 @@ def monter_socle(app, cfg):
         if not entrees:
             return arrets
         visibles = _au_profil(dc, entrees, compte)[0]
+        versions = [v for v in _versions_lues(dc)[0] if v.get("genre") == "piege"]
         return [rappel_en_base(dc, r, visibles, date.today()) for r in dc.rappels_sql(
-            sql, dc.pieges(visibles), [s for c in calculees for s in c["sources"]])] + arrets
+            sql, dc.pieges(visibles, versions, _au_profil(dc, versions, compte)[0]),
+            [s for c in calculees for s in c["sources"]])] + arrets
 
     app.state.doctrine_socle["rappels_doctrine"] = _rappels_doctrine
 

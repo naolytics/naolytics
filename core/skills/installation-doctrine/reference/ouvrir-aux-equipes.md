@@ -100,7 +100,7 @@ superadmin. Les suivants, c'est elle qui les ouvre :
 
 - un compte d'essai par profil d'abord — créé dans « Comptes », la case
   « Compte technique, non facturé » cochée (il n'est celui de personne,
-  et ne compte pas parmi les utilisateurs de l'abonnement), activé par
+  et ne compte pas parmi les utilisateurs), activé par
   le lien que l'écran rend, que le superadmin ouvre lui-même dans une
   fenêtre privée (le lien ouvre la session du compte qu'il active, et
   remplacerait la sienne) —, pour voir ce que chacun voit, et la page

@@ -765,6 +765,16 @@ function abonnementDe(L) {
   return (a && typeof a === 'object' && typeof a.etat === 'string') ? a : null;
 }
 
+/* La contribution mensuelle que porte le verdict (`contribution`), ou null :
+   seule la clé d'une licence particulière en porte une. `etat` : la
+   question viendra (`a_venir`), elle est posée (`a_choisir`), un montant se
+   reconduit (`actif`), son dernier prélèvement a échoué (`en_echec`). Le
+   serveur ne la donne qu'à un superadmin (`licence_core.pour_le_compte`). */
+function contributionDe(L) {
+  const k = L && L.contribution;
+  return (k && typeof k === 'object' && typeof k.etat === 'string') ? k : null;
+}
+
 /* L'état de l'abonnement que CE compte lit dans le bandeau — '' quand il
    n'y a rien à lui en dire. L'essai terminé : un superadmin
    tout de suite (c'est lui qui souscrit), tout compte passé
@@ -844,6 +854,8 @@ function afficherLicenceBloquee(L) {
   const superadmin = !!(C && C.superadmin === true);
   // La vérification elle-même a échoué : une clé n'y ferait rien, la phrase dit quoi faire.
   const nonVerifiee = /\(vérification impossible/.test(V.message || '');
+  // Une licence à la contribution : le choix relance le cockpit, sans clé à coller.
+  const choix = superadmin && V.revoquee !== true && statutLicence(V) !== 'revoked' ? contributionDe(V) : null;
   const attente = document.querySelector('.pilule-attente span');
   if (attente) attente.textContent = 'licence suspendue';
   const bloc = ecranConnexion();
@@ -852,28 +864,36 @@ function afficherLicenceBloquee(L) {
      ce qui s'arrête et que les données restent accessibles. Le champ se
      nomme `cle` — jamais un mot de passe : un test parcourt le front et
      n'en laisse partir qu'aux routes des comptes. */
-  bloc.innerHTML = `<form class="licence-arret-form" autocomplete="off">
-    <h1>Licence suspendue</h1>
-    <p class="licence-arret-message">${escHtml(phraseCapitale(V.message
-      || 'le cockpit, l’accès de Claude et les calculs sont suspendus ; vos données restent accessibles'))}</p>
-    ${superadmin ? `<label>Coller la nouvelle clé de licence<textarea name="cle" rows="4" required spellcheck="false"
-      autocomplete="off" autocapitalize="off"></textarea></label>`
-    : nonVerifiee ? ''
-      : '<p class="licence-arret-qui">Un superadmin de l’entreprise colle la nouvelle clé sur cet écran.</p>'}
-    ${superadmin ? '<p class="licence-arret-qui">Naolytics vous envoie cette clé. « Vérifier de nouveau » la demande '
-      + 'tout de suite.</p>' : ''}
+  const phrase = (v) => (choix && v.statut === 'expired' && v.arret
+    ? `Le cockpit, l’accès de Claude et les calculs sont arrêtés depuis le ${jourLicence(String(v.arret).slice(0, 10))}. `
+      + 'Vos données restent accessibles.'
+    : phraseCapitale(v.message
+      || 'le cockpit, l’accès de Claude et les calculs sont suspendus ; vos données restent accessibles'));
+  const tete = `<h1 tabindex="-1">Licence suspendue</h1>
+    <p class="licence-arret-message">${escHtml(phrase(V))}</p>`;
+  const champ = `<label>Coller la nouvelle clé de licence<textarea name="cle" rows="4" required spellcheck="false"
+      autocomplete="off" autocapitalize="off"></textarea></label>`;
+  const aide = '<p class="licence-arret-qui">Naolytics vous envoie cette clé. « Vérifier de nouveau » la demande '
+    + 'tout de suite.</p>';
+  const poser = '<button type="submit" class="licence-arret-poser">Enregistrer la clé</button>';
+  /* Une licence à la contribution : la question d'abord, dans sa carte ; la clé, repliée, dessous. */
+  bloc.innerHTML = `${choix ? `<section class="licence-arret-carte">${tete}${contributionBlocHtml(true)}</section>` : ''}
+    <form class="licence-arret-form" autocomplete="off">
+    ${choix ? `<details class="licence-arret-cle"><summary>J’ai reçu une clé de licence</summary>${champ}${aide}${poser}</details>`
+    : `${tete}${superadmin ? `${champ}${aide}` : nonVerifiee ? ''
+      : '<p class="licence-arret-qui">Un superadmin de l’entreprise rétablit la licence depuis cet écran.</p>'}`}
     <div class="erreur" aria-live="polite"></div>
-    ${superadmin ? '<button type="submit" class="licence-arret-poser">Enregistrer la clé</button>' : ''}
+    ${superadmin && !choix ? poser : ''}
     <button type="button" class="licence-arret-relire">Vérifier de nouveau</button>
     ${C ? '<button type="button" class="licence-arret-sortir">Se déconnecter</button>' : ''}</form>`;
-  const form = bloc.querySelector('form');
-  const erreur = bloc.querySelector('.erreur');
+  const form = bloc.querySelector('.licence-arret-form');
+  const erreur = form.querySelector('.erreur');
   const message = bloc.querySelector('.licence-arret-message');
-  const boutons = () => bloc.querySelectorAll('button');
+  const boutons = () => form.querySelectorAll('button');
   const occupe = (oui) => { for (const b of boutons()) b.disabled = !!oui; };
   // Le verdict relu : sa phrase remplace celle de l'écran.
   const redire = (v) => {
-    if (v && typeof v.message === 'string' && v.message && message) message.textContent = phraseCapitale(v.message);
+    if (v && typeof v.message === 'string' && v.message && message) message.textContent = phrase(v);
   };
   form.onsubmit = async (ev) => {
     if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
@@ -916,7 +936,20 @@ function afficherLicenceBloquee(L) {
   const sortir = bloc.querySelector('.licence-arret-sortir');
   if (sortir) sortir.onclick = () => seDeconnecter();
   suivreLicenceArretee();
-  try { focaliser(bloc.querySelector('textarea') || relire); } catch (_e) { /* un confort */ }
+  if (choix) {
+    const carte = bloc.querySelector('.licence-arret-carte');
+    const dit = carte.querySelector('[data-msg="contribution"]');
+    const hote = { v: V, arretee: true, dire: (texte, etat) => direEtat(dit, texte, etat),
+      // La clé relue ne bloque plus : la page repart. Sinon la licence reste suspendue, et l'écran le dit.
+      apres: (texte, v) => {
+        if (!v || v.bloque !== true) { location.reload(); return; }
+        redire(v);
+        rendreContribution(carte, hote, { dit: `${texte} La licence reste suspendue pour l’instant.` });
+      } };
+    rendreContribution(carte, hote);
+  }
+  // La question se lit du début : le focus attend au titre, l'écran ne descend pas.
+  try { focaliser(choix ? bloc.querySelector('h1') : (bloc.querySelector('textarea') || relire)); } catch (_e) { /* un confort */ }
 }
 
 /* L'écran posé, /api/meta se relit au rythme du bandeau de santé : une clé
@@ -1113,9 +1146,9 @@ async function afficherActivation() {
 function fmt(v) {
   if (typeof v === 'number') {
     const abs = Math.abs(v);
-    if (Number.isInteger(v) && abs < 100000) return v.toLocaleString('fr-FR');
+    if (Number.isInteger(v) && abs < 100000) return (v || 0).toLocaleString('fr-FR');
     if (abs >= 1000) return v.toLocaleString('fr-FR', { maximumFractionDigits: 0 });
-    return v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+    return v.toLocaleString('fr-FR', { maximumFractionDigits: 2 }).replace(/^-0$/, '0');
   }
   return v === null || v === undefined ? '—' : String(v);
 }
@@ -1137,13 +1170,79 @@ function texteHtml(v) { return String(v).replace(/</g, '&lt;').replace(/>/g, '&g
    Posée dans une page, une valeur de la charge passe par ici. */
 function fmtHtml(v) { return texteHtml(fmt(v)); }
 
+/* Un nombre que la charge a déjà écrit en texte, à l'anglaise : « -27.5 % »,
+   « 48300 € ». À l'écran il se lit comme les autres : « −27,5 % »,
+   « 48 300 € ». Seulement un nombre suivi de son unité, ou de sa part dans une
+   cellule (« 254300 (41.5 %) ») ; un grand nombre aussi quand une phrase le
+   compte (« 185200 clients », « N-1 : 176400 »), jamais une année ni le numéro
+   d'une chose (« le compte 52417 ») ; et ce qui multiplie (« × 3.6 »). Une date
+   de base de données se lit en français (« 2026-12-31 » : « 31/12/2026 », « 2026-11 » : « nov. 2026 »).
+   PURE : du texte → du texte. */
+const NOMBRE_ECRIT = /(^|[^\w.,/])([+\-−]?)(\d+)(?:[.,](\d+))?(?=\s?(?:%|‰|pts?(?!\p{L})|[kM]?€|[jh](?!\p{L})|×))/gu;
+const PART_EN_CELLULE = /^(\d{4,})(?=\s\([\d.,]+\s?%\)$)/;
+const DATE_DE_BASE = /(?<![\w./-])((?:19|20)\d\d)-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?(?![\w/-]|\.\d)/g;
+const GRAND_NOMBRE = /(?<![\w.,/-])(?!(?:19|20)\d\d(?!\d))(?:(?<=(?:N-\d\s?:|contre|vs|sur|soit)\s)\d{4,9}(?![\w-])|\d{4,9}(?=\s\p{Ll}{3,}))/gu;
+const MULTIPLIE = /(×\s?\d+)\.(\d+)(?![\w.])/g;
+// « 41.2 → 43,7 M€ » : le premier des deux porte la même unité que le second.
+const JUSQU_A = /(?<![\w.,/])(\d+)\.(\d+)(?=\s(?:→|–|à)\s[+\-−]?\d[\d\s]*(?:[.,]\d+)?\s?(?:%|[kM]?€|pts?(?!\p{L})))/gu;
+// Un nombre négatif aux milliers déjà séparés : « -5 300 € », « -1 240 (−18,6 %) ».
+const MOINS_ECRIT = /(^|[\s(])-(?=\d{1,3}(?:\s\d{3})+(?:,\d+)?(?:\s?(?:%|[kM]?€)|\s\(|$))/g;
+const ZERO_SIGNE = /(?<![\w.,/)])[-−](0(?:,0+)?)(?![\w.,])/g;
+const NUMERO_DE = /(?:n°|#|(?:^|[^\p{L}])(?:id|réf\.?|facture|commande|devis|ticket|dossier|compte|client|adhérent|contrat))\s*$/iu;
+function nombresDits(texte) {
+  const milliers = (n) => (n.length > 3 ? Number(n).toLocaleString('fr-FR') : n);
+  return String(texte).replace(DATE_DE_BASE, (_t, an, mois, jour) => (jour ? `${jour}/${mois}/${an}` : `${MOIS_COURTS[mois - 1]} ${an}`))
+    .replace(PART_EN_CELLULE, milliers).replace(NOMBRE_ECRIT, (_t, avant, signe, entier, dec) =>
+      `${avant}${signe === '-' ? '−' : signe}${milliers(entier)}${dec ? `,${dec}` : ''}`)
+    .replace(GRAND_NOMBRE, (n, i, tout) => (NUMERO_DE.test(tout.slice(0, i)) ? n : milliers(n)))
+    .replace(MULTIPLIE, '$1,$2').replace(JUSQU_A, '$1,$2').replace(ZERO_SIGNE, '$1')
+    .replace(MOINS_ECRIT, '$1−').replace(/^-(?=\d[\d\s]*(?:,\d+)?(?:$|\s\())/, '−');
+}
+/* Ce qui ne se coupe pas en bout de ligne : un nombre (« 1 350 »), une valeur
+   et son unité, une date (« 3 déc. 2026 »), ce que montre une flèche ou un
+   « vs », un mot entre guillemets et ses guillemets, « (€ HT) ». */
+const DATE_LIEE = /(?<![\p{L}\d])(?:(?:1er|[12]?\d|3[01]) )?(?:janv\.|févr\.|mars|avr\.|mai|juin|juil\.|août|sept\.|oct\.|nov\.|déc\.|janvier|février|avril|juillet|septembre|octobre|novembre|décembre)(?: (?:19|20)\d\d)?(?![\p{L}\d])/gu;
+function espacesLiees(texte) {
+  return String(texte)
+    .replace(DATE_LIEE, (d) => d.replace(/ /g, '\u00a0'))
+    .replace(/(?<!\d)\d{1,3}(?: \d{3})+(?!\d)/g, (n) => n.replace(/ /g, '\u202f'))
+    .replace(/« /g, '«\u00a0')
+    .replace(/ (?=»|[%‰]|[kM]?€|[;:!?](?:\s|$))|(?<=\d) (?=(?:pts?|j|h|min)(?!\p{L}))|(?<=\d[ \u00a0]h) (?=\d\d(?!\d))|(?<=[≈≥≤±→]) (?=\S)|(?<=(?<!\p{L})vs) (?=[≈−+]?\s?\d)/gu, '\u00a0')
+    .replace(/\([^()]{1,8}\)/g, (p) => p.replace(/ /g, '\u00a0'));
+}
+/* Une phrase de la charge, posée dans la page : ses nombres dits, ses
+   chevrons échappés, les marques du Markdown qui l'a écrite ôtées. */
+function phraseDite(v) {
+  return espacesLiees(nombresDits(String(v).replace(/`([^`\n]+)`/g, '$1').replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/(^|\s)<=(?=\s)/g, '$1≤').replace(/(^|\s)>=(?=\s)/g, '$1≥')));
+}
+function phraseHtml(v) { return texteHtml(phraseDite(v)).replace(/N-\d(?!\d)/g, '<span class="lie">$&</span>'); }
+// La même lecture dans le HTML d'un module : hors de ses balises.
+function htmlChiffre(html) {
+  return String(html).replace(/<[^>]*>|[^<]+/g, (x) => (x[0] === '<' ? x : espacesLiees(nombresDits(x))));
+}
+
 /* L'évolution d'un chiffre (`delta_pct`), en bien ou en mal selon le sens
    que la charge déclare (`good_direction`). → du HTML, ou '' sans évolution. */
 function evolutionHtml(d) {
   const v = d ? d.delta_pct : null;
   if (v === null || v === undefined || v === '') return '';
-  const bon = (v >= 0) === ((d.good_direction || 'up') === 'up');
-  return `<span class="delta ${bon ? 'good' : 'bad'}">${v > 0 ? '+' : ''}${fmtHtml(v)} %</span>`;
+  return `<span class="delta${sensDuChangement(v, d)}">${signeHtml(v)} %</span>`;
+}
+// Bien, mal, ou rien : un chiffre qui n'a pas bougé n'est ni l'un ni l'autre.
+function sensDuChangement(v, d) {
+  if (Number(v) === 0) return '';
+  return (v >= 0) === (((d && d.good_direction) || 'up') === 'up') ? ' good' : ' bad';
+}
+// Un écart porte son signe, le vrai signe moins : « +1,2 », « −1,5 ».
+function signeHtml(v) {
+  return typeof v === 'number' && v < 0 ? `−${fmtHtml(-v)}` : `${v > 0 ? '+' : ''}${fmtHtml(v)}`;
+}
+// Un chiffre, avec le vrai signe moins : « −120 ». Ce qu'on copie garde le trait d'union, qu'un tableur sait lire.
+function chiffreDit(v) { return fmt(v).replace(/^-(?=\d)/, '−'); }
+// Ce qu'un chiffre a fait : en pour cent (`pourcent`, s'il est déjà écrit), puis en valeur.
+function changementHtml(d, pourcent = evolutionHtml(d), poser = texteHtml) {
+  return [pourcent, ecartEnValeurHtml(d, poser)].filter(Boolean).join(' ');
 }
 
 /* ── CE QUI SE LIT SOUS UN CHIFFRE ───────────────────────────────────────
@@ -1177,13 +1276,19 @@ const RESERVE_DITE = new RegExp('(?:^|[^\\p{L}])(?:règles?\\s+(?:personnelles?|
 const MONTANT_EN_INCISE = /\([^()]*\d\s*(?:%|[kM]?€)[^()]*\)/g;
 const ditReserve = (p) => RESERVE_DITE.test(p.replace(MONTANT_EN_INCISE, ''));
 
-// « le même mois » → « comparé au même mois » ; « 28/09/2025 » → « comparé au 28/09/2025 ».
+// « le même mois » → « comparé au même mois » ; « 28/09/2025 » → « comparé au 28/09/2025 » ;
+// « 12 mois précédents » → « comparé aux 12 mois précédents » ; « moyenne de 2025 » → « comparé à la moyenne de 2025 ».
+const JOUR_DIT = new RegExp(`^(?:\\d{1,2}/\\d|\\d{1,2}(?:er)?\\s+(?=\\p{L})${UNE_DATE})[^→]*$`, 'iu');
+const PLUSIEURS_DITS = new RegExp('^(?:mêmes|(?!1\\s)\\d+\\s+(?:(?:derni|premi)[eè]re?s'
+  + '|(?:jours|semaines|mois|trimestres|ans|années|exercices)\\s+(?:d[’\']avant|(?:précédent|plein|passé|écoulé)e?s)))(?!\\p{L})', 'iu');
 function comparaisonDite(texte) {
   const t = String(texte || '').trim().replace(/[,;\s]+$/, '').replace(/\s*\(\d+ mois\)$/, '');
   if (!t || /^comparée?s?\s/i.test(t)) return t.charAt(0).toLowerCase() + t.slice(1);
   if (/^le\s/i.test(t)) return `comparé au ${t.slice(3)}`;
   if (/^les\s/i.test(t)) return `comparé aux ${t.slice(4)}`;
-  return `comparé ${/^\d{1,2}(?:er)?(?:\/|\s+\p{L})[^→]*$/u.test(t) ? 'au' : 'à'} ${t}`;
+  if (PLUSIEURS_DITS.test(t)) return `comparé aux ${t}`;
+  if (/^(?:moyenne|médiane|même\s+(?:période|semaine|date|année|journée|heure))(?!\p{L})/iu.test(t)) return `comparé à la ${t}`;
+  return `comparé ${JOUR_DIT.test(t) || /^même\s/i.test(t) ? 'au' : 'à'} ${t}`;
 }
 
 // Les phrases d'un texte libre : un point suivi d'une majuscule en finit une (« nov. 2026 » reste entier).
@@ -1243,8 +1348,9 @@ function sousLeChiffre(texte) {
 /* Le bas d'une carte : l'évolution et ce à quoi elle se compare, la date,
    puis la phrase entière, que la feuille montre hors d'une carte. `poser`
    échappe un texte de la charge comme le rendu l'entend. */
-function sousLeChiffreHtml(d, evolution, poser) {
+function sousLeChiffreHtml(d, pourcent, poser) {
   const S = sousLeChiffre(d.subtitle);
+  const evolution = changementHtml(d, pourcent, poser);
   const lignes = (S.alerte ? `<p class="chiffre-alerte">${poser(S.alerte)}</p>` : '')
     + (evolution ? `<p class="chiffre-evolution">${evolution}${
       S.comparaison ? `<span class="chiffre-mots"> ${poser(S.comparaison)}</span>` : ''}</p>` : '')
@@ -1262,9 +1368,157 @@ function largeurDuChiffre(texte) {
   return Math.max(1, em).toFixed(2);
 }
 
+/* ── LE CHIFFRE POSÉ SUR SA CARTE ────────────────────────────────────────
+   Le chiffre et son unité ; à côté, ce qu'il a fait (« −1,5 % ») ; sa courbe
+   dessous ; puis l'écart en valeur et ce à quoi il se compare, son repère,
+   sa date. La phrase entière et sa source attendent derrière « Détail et
+   source ». Hors d'une carte (la projection), tout se lit d'un coup :
+   sousLeChiffreHtml. */
+
+// La carte où un rendu se pose, ou null.
+function carteDe(el) {
+  return el && typeof el.closest === 'function' ? el.closest('.card') : null;
+}
+
+// L'écart en valeur (`delta_abs`), dans l'unité du chiffre : des points pour un taux. → du HTML, ou ''.
+function ecartEnValeurHtml(d, poser) {
+  const v = typeof d.delta_abs === 'number' && Number.isFinite(d.delta_abs) ? d.delta_abs : null;
+  if (v === null || (v === 0 && !d.delta_pct)) return '';
+  const propre = uniteDeLEcart(d.unit);
+  const unite = typeof d.delta_abs_unite === 'string' ? d.delta_abs_unite : (propre === '%' ? 'pt' : propre);
+  return `<span class="delta${sensDuChangement(v, d)}">${signeHtml(v)}${unite ? ` ${poser(unite)}` : ''}</span>`;
+}
+
+// « comparé à 2025 » → « vs 2025 » : une date, un exercice se comparent en deux lettres ; le reste garde ses mots.
+// Une longue garde ses premiers mots : la suite, une incise ou un second membre, se lit dans la phrase entière.
+function comparaisonCourte(texte) {
+  const entier = String(texte || '');
+  const court = entier.length > 64 ? entier.split(/\s*[(:;]|\s[—–]\s|,\s/)[0].trim() : entier;
+  const m = /^comparée?s?\s+(?:à|au)\s+(.+)$/iu.exec(court);
+  return m && (DATE_EN_TETE.test(m[1]) || /^(?:l[’']année\s+)?N-1(?!\d)/i.test(m[1])) ? `vs ${m[1]}` : court;
+}
+
+// « fourchette 84,2 à 86,1 M€, rejouée… » → « Entre 84,2 et 86,1 M€ », ou ''.
+function fourchetteDite(texte) {
+  for (const p of String(texte ?? '').split(/\s+·\s+/)) {
+    const m = /^fourchette\s*:?\s+(?:de\s+)?(\S.*?)\s+à\s+((?:[^,(]|,(?=\d))+)/i.exec(p.trim());
+    if (m) return `Entre ${m[1]} et ${m[2].trim()}`;
+  }
+  return '';
+}
+
+/* Une unité qui fait une phrase : son signe se lit à côté du chiffre, ses
+   mots sur la ligne d'après. « € HT par commande » → [« € HT », « par
+   commande »] ; « tickets livrés en novembre » → ['', la phrase]. */
+const SIGNE_D_UNITE = /^((?:[%‰×€]|[kM]€|Md€|pts?|bps)(?:\s+(?:HT|TTC))?(?:\/(?:an|mois|semaine|jour|j|h))?)(?:\s+(\S.*))?$/u;
+function uniteDecoupee(unite) {
+  const u = String(unite ?? '').trim();
+  const m = SIGNE_D_UNITE.exec(u);
+  if (m) return [m[1], m[2] || ''];
+  return u.length > 14 && /\s/.test(u) ? ['', u] : [u, ''];
+}
+// Ce que porte un écart : le signe, ou le premier mot (« +12 tickets »). « × » n'est pas l'unité d'un écart.
+function uniteDeLEcart(unite) {
+  const [signe, mots] = uniteDecoupee(unite);
+  if (signe) return signe === '×' ? '' : signe;
+  return (/^\p{L}[\p{L}’'-]*/u.exec(mots) || [''])[0];
+}
+
+/* L'unité d'un chiffre. Un signe (M€, %) se lit à côté ; un mot, plus petit ;
+   un mot que le nom de la carte dit déjà (« Clients actifs », 2 350
+   clients) ne se redit qu'à l'oreille, et dans ce qu'on copie. */
+function uniteDuChiffreHtml(carte, unite, poser) {
+  const u = uniteDecoupee(unite)[0];
+  if (!u) return '';
+  const nu = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const racines = (t) => (nu(t).match(/[a-z]{3,}/g) || []).map((m) => m.replace(/(?:s|x)$/, ''));
+  if (!/^\p{L}{3,}/u.test(u)) return `<span class="unit">${poser(u)}</span>`;
+  const nom = carte && typeof carte.querySelector === 'function' ? carte.querySelector('.ck-label') : null;
+  const dits = new Set(racines(nom && nom.textContent));
+  const deja = racines(u).length > 0 && racines(u).every((m) => dits.has(m));
+  return deja ? `<span class="unit lecteur-seul"> ${poser(u)}</span>` : `<span class="unit" data-mot> ${poser(u)}</span>`;
+}
+
+// « Détail et source » : ce qu'une carte ne montre pas d'emblée. Rien à ajouter : rien.
+function detailEtSourceHtml(contenu, nom) {
+  return contenu ? `<details class="ck-plus"><summary>${escHtml(nom || 'Détail et source')}</summary>${contenu}</details>` : '';
+}
+
+/* La phrase d'un tableau, d'un graphique (`subtitle` : ses dates, sa source),
+   sous lui et à la demande. Sur une carte seulement ; un tableau que son
+   filtre réécrit la repose (drawTable, sans `textes`). */
+const PHRASES = new WeakMap();
+const COLONNES = new WeakMap();   // les titres de colonnes que le tableau montre en court
+const plusDe = (el) => Array.from((el && el.children) || []).find((c) => c.classList && c.classList.contains('ck-plus')) || null;
+// Celui qu'une carte composée a écrit elle-même, dans la vue qui se lit.
+const plusOuvrable = (el) => plusDe(el) || (typeof el.querySelectorAll !== 'function' ? null
+  : Array.from(el.querySelectorAll('.ck-plus')).filter((p) => !p.closest('[hidden]')).pop() || null);
+function poserLaPhrase(el, textes, colonnes) {
+  if (!el || typeof el !== 'object') return;
+  if (textes) PHRASES.set(el, textes.filter((t) => typeof t === 'string' && t.trim()));
+  if (colonnes) COLONNES.set(el, colonnes);
+  const dites = PHRASES.get(el) || [];
+  const entieres = COLONNES.get(el) || [];
+  const avant = plusDe(el);
+  const ouvert = !!(avant && avant.open);
+  if (avant) avant.remove();
+  if (!(dites.length || entieres.length) || !carteDe(el)) return;
+  el.insertAdjacentHTML('beforeend', detailEtSourceHtml(dites.map((t) => `<div class="subtitle">${phraseHtml(t)}</div>`).join('')
+    + (entieres.length ? `<div class="ck-colonnes"><p>Les colonnes, en entier</p><ul>${
+      entieres.map((t) => `<li>${texteHtml(t)}</li>`).join('')}</ul></div>` : '')));
+  if (ouvert) plusDe(el).open = true;
+}
+
+/* Une valeur écrite avec son unité (« +6,7 % », « 9,0 M€ ») : l'unité se lit
+   à part, en léger, et ne se dit pas deux fois. → [valeur, unité]. */
+function valeurEtUnite(valeur, unite) {
+  const v = String(valeur ?? '').trim();
+  const u = String(unite ?? '').trim();
+  if (u && v.length > u.length && v.endsWith(u) && /\d\s*$/.test(v.slice(0, -u.length))) return [v.slice(0, -u.length).trim(), unite];
+  const m = u ? null : /^([+\-−–≈~<>≤≥]?\s?\d[\d\s.,]*)\s*(\D.*)$/u.exec(v);
+  return m && SIGNE_D_UNITE.test(m[2]) ? [m[1].trim(), m[2]] : [valeur, unite];
+}
+
+/* `p` : {valeur, poser, evolution, courbe, piste, repere, note} — `poser`
+   échappe un texte de la charge comme son rendu l'entend, le reste est du
+   HTML déjà fait. Une carte large montre aussi les autres morceaux de sa
+   phrase : elle en a la place. */
+function chiffreDeCarteHtml(carte, d, p) {
+  const { poser } = p;
+  const [valeur, unite] = valeurEtUnite(p.valeur, d.unit);
+  const S = sousLeChiffre(d.subtitle);
+  const ecart = ecartEnValeurHtml(d, poser);
+  const mots = comparaisonCourte(S.comparaison);
+  const fourchette = fourchetteDite(d.subtitle);
+  const morceaux = String(d.subtitle ?? '').split(/\s+·\s+/).map((x) => x.trim()).filter(Boolean);
+  const largeur = Number(carte && carte.getAttribute('data-largeur')) || 0;
+  const suite = largeur < 6 ? [] : morceaux.filter((x) => !x.startsWith('⚠') && !/^sources?\s*:/i.test(x)
+    && !/^fourchette\s/i.test(x) && !COMPARE_DIT.test(x) && !x.toLowerCase().includes(S.date.toLowerCase().split(',')[0]));
+  const situe = [fourchette || S.date, ...suite].filter(Boolean);
+  const change = ecart || p.evolution;
+  const lignes = (change ? `<p class="chiffre-evolution">${change}${
+    mots ? `<span class="chiffre-mots"> ${poser(mots)}</span>` : ''}</p>` : '')
+    + (p.repere || '')
+    + (situe.length ? `<p class="chiffre-date">${situe.map((x) => poser(x)).join('<span class="chiffre-entre"> · </span>')}</p>` : '')
+    + (S.alerte ? `<p class="chiffre-alerte">${poser(S.alerte)}</p>` : '');
+  // Une phrase que la carte dit déjà toute ne se cache pas une seconde fois.
+  const reste = morceaux.length > 1 || !!p.note || (morceaux.length === 1 && morceaux[0].toLowerCase() !== S.date.toLowerCase());
+  const tout = reste ? `${d.subtitle ? `<div class="subtitle">${poser(d.subtitle)}</div>` : ''}${p.note || ''}` : '';
+  const mesure = uniteDecoupee(unite)[1];
+  return `<div class="chiffre-tete"><div class="big" style="--large:${largeurDuChiffre(valeur)}">${poser(valeur)}${
+    uniteDuChiffreHtml(carte, unite, poser)}</div>${ecart ? p.evolution : ''}</div>${
+    mesure ? `<p class="chiffre-unite">${poser(mesure)}</p>` : ''}${p.courbe || ''}${p.piste || ''}${
+    lignes ? `<div class="chiffre-sous">${lignes}</div>` : ''}${detailEtSourceHtml(tout)}`;
+}
+
 /* Le chiffre. Sa valeur, son unité et son sous-titre sont du TEXTE : ce
    rendu en échappe les chevrons, et le module n'y pose pas de balise. */
 function renderScalar(el, d) {
+  const carte = carteDe(el);
+  if (carte) {
+    el.innerHTML = chiffreDeCarteHtml(carte, d, { valeur: chiffreDit(d.value), poser: phraseHtml, evolution: evolutionHtml(d) });
+    return;
+  }
   el.innerHTML = `<div class="big" style="--large:${largeurDuChiffre(fmt(d.value))}">${fmtHtml(d.value)}<span class="unit">${
     texteHtml(d.unit || '')}</span></div>${sousLeChiffreHtml(d, evolutionHtml(d), texteHtml)}`;
 }
@@ -1421,6 +1675,42 @@ function alpha(c, a) {
   return '#' + [rgb[0], rgb[1], rgb[2], rgb[3] * k * 255].map(octet).join('');
 }
 
+/* Le remplissage d'une courbe : sa couleur, qui s'efface vers l'axe. Avant la
+   première mise en page, l'aire du graphique n'est pas connue : une teinte. */
+function degrade(c) {
+  return (contexte) => {
+    const { ctx, chartArea } = (contexte && contexte.chart) || {};
+    if (!chartArea || !ctx || typeof ctx.createLinearGradient !== 'function') return alpha(c, 0.1);
+    const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+    g.addColorStop(0, alpha(c, 0.24));
+    g.addColorStop(1, alpha(c, 0.02));
+    return g;
+  };
+}
+
+/* Le même remplissage, d'un seul tenant : une courbe dont la fin est prévue se
+   trace en deux morceaux (plein, puis pointillé), et Chart.js remplirait
+   chacun à part, avec un filet blanc entre les deux. */
+function remplirLaCourbe(chart, j, teinte) {
+  if (!chart.isDatasetVisible(j)) return;
+  const c2 = chart.ctx;
+  const bas = chart.chartArea.bottom;
+  let avant = null;
+  const fermer = () => { if (avant) { c2.lineTo(avant.x, bas); c2.closePath(); c2.fill(); } avant = null; };
+  c2.save();
+  c2.fillStyle = teinte({ chart });
+  chart.getDatasetMeta(j).data.forEach((p, i) => {
+    const v = chart.data.datasets[j].data[i];
+    if (v === null || v === undefined) { fermer(); return; }
+    if (!avant) { c2.beginPath(); c2.moveTo(p.x, bas); c2.lineTo(p.x, p.y); } else {
+      c2.bezierCurveTo(avant.cp2x ?? avant.x, avant.cp2y ?? avant.y, p.cp1x ?? p.x, p.cp1y ?? p.y, p.x, p.y);
+    }
+    avant = p;
+  });
+  fermer();
+  c2.restore();
+}
+
 // Encre ou panneau selon la luminance du fond — une part écrite en clair
 // sur une teinte claire serait illisible en projection. Une couleur qu'on ne
 // sait pas lire prend le panneau : plus de blanc posé en dur.
@@ -1538,16 +1828,113 @@ function lignesInfobulle(v) {
   return (Array.isArray(v) ? v : [v]).map((x) => String(x));
 }
 
+/* ── L'année d'avant ─────────────────────────────────────────────────────
+   Une série « N-1 » n'est là que pour comparer : elle se dessine derrière,
+   pâle, en pointillé pour une courbe. Seule de son espèce, elle est grise ;
+   à plusieurs, chacune prend la teinte de la série qu'elle compare. Une
+   couleur que la charge donne prime. « … vs N-1 » n'en est pas une : c'est
+   un écart, une série comme une autre. `noms` : ceux du graphique — quand ils
+   disent deux années qui se suivent (« 2026 » et « 2025 », « Ventes 2026 » et
+   « Ventes 2025 »), la plus ancienne compare. */
+const anDeSerie = (nom) => Number((/\b(20\d\d)\b/.exec(String(nom ?? '').replace(/\([^)]*\)/g, ' ')) || [])[1]) || 0;
+function serieDAvant(nom, noms) {
+  const s = String(nom === null || nom === undefined ? '' : nom);
+  if (/\bun an plus tôt\b/i.test(s)) return true;
+  if (/\bN-1\b/.test(s)) return !/\b(?:vs|contre|sur)\.?\s+N-1\b/i.test(s);
+  const an = anDeSerie(s);
+  if (!an || !Array.isArray(noms) || new Set(noms.map(anDeSerie).filter(Boolean)).size !== 2) return false;
+  return noms.some((n) => anDeSerie(n) === an + 1 && mesureDeSerie(n) === mesureDeSerie(s));
+}
+
+// Ce que mesure une série, sans son année : « Ventes 2026 », « Ventes N-1 (2025) », « Ventes, un an plus tôt » → « ventes ».
+function mesureDeSerie(nom) {
+  return String(nom === null || nom === undefined ? '' : nom).replace(/\([^)]*\)/g, ' ')
+    .replace(/,?\s*\bun an plus tôt\b/i, ' ').replace(/\s[—–:].*$/, ' ').replace(/\b(?:20\d\d|N-1|N)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/* La légende, en HTML au-dessus du graphique : une entrée par série, un trait
+   pour une courbe, un carré pour une barre. Un clic masque la série, un
+   second la remet. `items` : ceux que décrit la légende du graphique. */
+function legendeDuGraphe(hote, items, basculer) {
+  if (!hote || typeof hote.querySelectorAll !== 'function') return;
+  hote.innerHTML = items.map((x, i) => {
+    const forme = x.pointStyle === 'line' ? (x.lineDash && x.lineDash.length ? 'pointille' : 'trait') : 'carre';
+    const part = (j) => `${Math.round((100 * j) / x.peintes.length)}%`;
+    const peint = x.peintes ? `;background:linear-gradient(90deg, ${x.peintes.map((c, j) => `${c} ${part(j)} ${part(j + 1)}`).join(', ')})` : '';
+    const dit = `<i data-forme="${x.datasetIndex === undefined && forme === 'carre' ? 'prevu' : forme}" style="${
+      escHtml(`--c:${x.couleur || ''}${peint}`)}"></i>${escHtml(phraseDite(x.text))}`;
+    return x.datasetIndex === undefined ? `<span class="graphe-serie">${dit}</span>`
+      : `<button type="button" class="graphe-serie" data-serie="${i}" aria-pressed="true" title="Masquer ou remettre cette série">${dit}</button>`;
+  }).join('');
+  hote.querySelectorAll('button[data-serie]').forEach((b) => {
+    b.onclick = () => b.setAttribute('aria-pressed', String(basculer(items[Number(b.dataset.serie)].datasetIndex)));
+  });
+}
+
+/* La bulle d'un point, en HTML : son nom, une ligne par série, la valeur à
+   droite. Rien n'y est du HTML de la charge : tout s'échappe. */
+function bulleDuGraphe(hote, contexte, contenu) {
+  const { chart, tooltip } = contexte;
+  let b = hote.querySelector('.graphe-bulle');
+  if (!b) {
+    b = document.createElement('div');
+    b.className = 'graphe-bulle';
+    hote.appendChild(b);
+  }
+  if (!tooltip || tooltip.opacity === 0 || !(tooltip.dataPoints || []).length) { b.hidden = true; return; }
+  const c = contenu(tooltip.dataPoints);
+  b.innerHTML = `<p class="graphe-bulle-titre">${escHtml(c.titre)}</p>${c.lignes.map((l) => `<p class="graphe-bulle-ligne"${
+    l.etat ? ` data-etat="${l.etat}"` : ''}>${l.couleur ? `<i style="--c:${escHtml(l.couleur)}"></i>` : ''}<span>${
+    escHtml(l.nom)}</span><b>${escHtml(l.valeur)}</b></p>`).join('')}${
+    c.suite.map((t) => `<p class="graphe-bulle-suite">${escHtml(t)}</p>`).join('')}`;
+  b.hidden = false;
+  // À droite du point, ou à gauche s'il n'y a plus la place ; jamais hors du graphique.
+  const large = b.offsetWidth || 0;
+  const haut = b.offsetHeight || 0;
+  const x = tooltip.caretX + 14 + large <= chart.width ? tooltip.caretX + 14 : Math.max(0, tooltip.caretX - 14 - large);
+  const y = Math.max(0, Math.min(tooltip.caretY - haut / 2, chart.height - haut));
+  b.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+/* Le chiffre en tête d'un graphique (`tete`, facultatif) : ce que la courbe
+   raconte, en un nombre. `valeurs` et `contre`, un nombre par point : la page
+   les somme sur les points montrés, elle suit donc la période ; l'évolution
+   compare les points que les deux portent. `diviseur`, `unite`, `decimales`
+   disent comment l'écrire (48,25 M€), `precision` ce qui suit la
+   comparaison (« en 2025, aux mêmes dates »), `good_direction` son sens. */
+function teteDuGrapheHtml(t) {
+  if (!t || typeof t !== 'object' || !Array.isArray(t.valeurs)) return '';
+  const plein = (v) => typeof v === 'number' && Number.isFinite(v);
+  const contre = Array.isArray(t.contre) ? t.contre : [];
+  const somme = (l, garder) => l.reduce((s, v, i) => (plein(v) && garder(i) ? s + v : s), 0);
+  if (!t.valeurs.some(plein)) return '';
+  const dire = (v) => {
+    const n = Number(t.decimales) >= 0 ? Number(t.decimales) : 0;
+    return (v / (Number(t.diviseur) || 1)).toLocaleString('fr-FR', { minimumFractionDigits: n, maximumFractionDigits: n });
+  };
+  const unite = t.unite ? String(t.unite) : '';
+  const deux = (i) => plein(t.valeurs[i]) && plein(contre[i]);
+  const avant = somme(contre, deux);
+  const evolution = avant ? evolutionHtml({ good_direction: t.good_direction,
+    delta_pct: Math.round((1000 * (somme(t.valeurs, deux) - avant)) / Math.abs(avant)) / 10 }) : '';
+  return `<div class="graphe-tete"><div class="big">${escHtml(dire(somme(t.valeurs, () => true)))}${
+    unite ? `<span class="unit"> ${escHtml(unite)}</span>` : ''}</div>${evolution
+    ? `<p>${evolution} vs ${escHtml(`${dire(avant)}${unite ? ` ${unite}` : ''}${t.precision ? ` ${t.precision}` : ''}`)}</p>` : ''}</div>`;
+}
+
 /* ── Le graphique (line, bar, et tout type qui n'a pas son rendu) ────────
    Le contrat de la charge : `labels`, `series` [{name,
    values, kind: bar|line, dash, axis: y|y2, couleur, etats, empile,
    remplir, points}], et, tous facultatifs : `colors` (un nom par série),
-   `y2` (le nom de la série de droite),
+   `y2` (le nom de la série qui a l'autre échelle : moitiesDuGraphe),
    `format`/`format2` ∈ {eur, eur_k, pct}, `titre_y`/`titre_y2`
    (`y_format`/`y2_format` et `y_title`/`y2_title` restent lus, et priment
    quand une charge porte les deux),
    `min`/`max`/`min2`/`max2`, `stacked` (tout empilé, avec la part dans
-   chaque segment) ou `empile`, `horizontal`, `etiquettes` ('ratio', true,
+   chaque segment) ou `empile`, `horizontal` (sans lui, des barres aux noms
+   longs se couchent seules : barresCouchees), `x_title` (ce que comptent les
+   libellés du bas), `etiquettes` ('ratio', true,
    ou le nom d'une série), `references` [{valeur, libelle, couleur, axis,
    plein}], `infobulles` (par point : un texte ou des lignes, dessinés sur
    le canevas, jamais du HTML), `mois` + `prevus` ou `phases` ({mois:
@@ -1560,15 +1947,120 @@ function lignesInfobulle(v) {
    « Aucune donnée à tracer. »). Une couleur (`colors`, `couleur`,
    `etats`, `references[].couleur`) se donne par son nom, que
    `couleurJeton` résout ; une couleur littérale (un code hexadécimal, une
-   fonction de couleur) passe telle quelle.
-   Une série colorée point par point (`etats`) garde dans la légende sa
-   couleur de BASE : vert, orange et rouge n'ont pas de couleur unique. */
-function renderChart(el, d, kind, key, big = false) {
+   fonction de couleur) passe telle quelle. `tete` : le chiffre que la
+   courbe raconte (teteDuGrapheHtml). Les valeurs se lisent à droite, le nom
+   de leur axe à plat, au-dessus. `axis: 'y2'` et ce qui finit en 2 (`y2`,
+   `format2`, `titre_y2`, `unit2`, `min2`, `max2`) : une seconde mesure, dans
+   son propre dessin (moitiesDuGraphe).
+   Une courbe colorée point par point (`etats`) garde dans la légende sa
+   couleur de BASE, celle de sa ligne ; des barres toutes peintes par leur
+   état y montrent ces couleurs-là. */
+/* Un moment, tel qu'un axe l'écrit : court et à plat. « 2026-12 (partiel) »
+   → « déc. 26 », « décembre (au 30/12) » → « déc. », « 2026-S28 » → « S28 ».
+   L'infobulle garde le libellé entier (momentLong). → '' : pas un moment. */
+const SANS_SA_NOTE = /\s*\([^()]*\)$/;
+const UN_MOIS_DIT = /^(janv|f[ée]vr|mars|avr|mai|juin|juil|ao[ûu]t|sept|oct|nov|d[ée]c)(?:ier|il|let|embre|obre|\.)?(?:\s+(?:20)?(\d{2}))?$/i;
+function momentCourt(libelle) {
+  if (typeof libelle !== 'string') return '';
+  const l = libelle.trim().replace(SANS_SA_NOTE, '');
+  if (PERIODE_MOIS_RX.test(l)) return periodeMoisCourt(l);
+  if (/^[≤≥<>]?\s?(?:19|20)\d{2}$/.test(l)) return l;
+  const trimestre = /^20(\d{2})[\s-]?[TQ]([1-4])$/.exec(l) || null;
+  if (trimestre) return `T${trimestre[2]} ${trimestre[1]}`;
+  const semaine = /^\d{4}-[SW](\d{1,2})$/.exec(l) || /^sem\.\s+du\s+(\d{1,2}\/\d{2})$/.exec(l);
+  if (semaine) return l.startsWith('sem') ? semaine[1] : `S${Number(semaine[1])}`;
+  const m = UN_MOIS_DIT.exec(l);
+  if (!m) return '';
+  const nu = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace('.', '');
+  const mois = MOIS_COURTS.find((c) => nu(c).startsWith(nu(m[1])) || nu(m[1]).startsWith(nu(c)));
+  return mois ? `${mois}${m[2] ? ` ${m[2]}` : ''}` : '';
+}
+// « 2026-12 (au 30/12) » → « déc. 2026 (au 30/12) » ; les autres libellés passent tels quels.
+function momentLong(libelle) {
+  const m = /^(\d{4}-\d{2})(\s*\([^()]*\))?$/.exec(String(libelle ?? '').trim());
+  return m && PERIODE_MOIS_RX.test(m[1]) ? `${periodeLibelle({ debut: m[1], fin: m[1] })}${m[2] || ''}` : libelle;
+}
+
+/* Un nom trop long pour sa ligne, coupé entre ses mots, jamais dans un
+   nombre (« 1 480 ») ; une valeur ne quitte son unité que faute de place.
+   Au plus `max` lignes, la dernière finit par « … » s'il en reste. */
+function enLignes(texte, large, max = 3) {
+  const lignes = [''];
+  const mots = espacesLiees(texte).split(/[ \t\r\n]+/).flatMap((m) => (m.length > large ? m.split('\u00a0') : [m]));
+  for (const mot of mots) {
+    const fin = lignes[lignes.length - 1];
+    if (!fin) lignes[lignes.length - 1] = mot;
+    else if (`${fin} ${mot}`.length <= large) lignes[lignes.length - 1] = `${fin} ${mot}`;
+    else lignes.push(mot);
+  }
+  if (lignes.length <= max) return lignes;
+  const fin = lignes.slice(max - 1).join(' ').slice(0, Math.max(1, large - 1)).replace(/[\s,;:([]+$/, '');
+  return [...lignes.slice(0, max - 1), `${fin}…`];
+}
+
+/* Des barres aux noms longs se lisent couchées, un nom par ligne : à plat
+   sous des colonnes, ils se pencheraient. Seulement des barres, sur un seul
+   axe, et sans ordre du temps ; `horizontal` écrit dans la charge décide. */
+function barresCouchees(D, kind, labels, series, large) {
+  if (typeof D.horizontal === 'boolean') return D.horizontal;
+  if (kind !== 'bar' || D.y2 || D.stacked || D.etiquettes === 'ratio' || labels.length < 2 || labels.length > 40) return false;
+  if (series.some((s) => s.axis === 'y2' || (s.kind && s.kind !== 'bar'))) return false;
+  if (labels.some((l) => Array.isArray(l) || momentCourt(l))) return false;
+  const plusLong = Math.max(...labels.map((l) => String(l ?? '').length));
+  return plusLong > 9 && plusLong * 7 + 14 > ((large || 560) - 70) / labels.length;
+}
+
+/* DEUX MESURES, DEUX DESSINS. Deux échelles sur un même graphique font croire
+   à un croisement que seuls les axes fabriquent. Une série qui a l'autre
+   échelle (`axis: 'y2'`, ou `y2` et son nom) se dessine donc dessous, sur les
+   mêmes mois, avec ses nombres, sa légende et sa couleur. → [[charge, forme]…],
+   ou null : une seule mesure, ou des barres couchées. PURE. */
+function moitiesDuGraphe(D, kind, series) {
+  const dessous = series.map((s) => s.axis === 'y2' || (!!D.y2 && s.name === D.y2));
+  if (D.horizontal === true || !dessous.includes(true)) return null;
+  const noms = series.map((s) => s.name);
+  const rangs = noms.map((_n, i) => i).filter((i) => !serieDAvant(noms[i], noms));
+  // La couleur suit la série : son rang est celui du graphique entier.
+  const couleur = (i) => (Array.isArray(D.colors) ? D.colors[i] : null)
+    || (rangs.includes(i) ? `serie-${rangs.indexOf(i) + 1}` : null);
+  const forme = (i) => (/^(?:line|bar)$/.test(series[i].kind || '') ? series[i].kind : kind);
+  const [unite, unite2] = unitesDesMoities(D, series.filter((_s, i) => dessous[i]));
+  const moitie = (bas) => {
+    const ici = noms.map((_n, i) => i).filter((i) => dessous[i] === bas);
+    const formes = Array.from(new Set(ici.map(forme)));
+    const seule = ici.length === 1;
+    return [{ ...D, periode: false, horizontal: false, y2: null, colors: ici.map(couleur),
+      series: ici.map((i) => ({ ...series[i], axis: null, kind: formes.length > 1 ? forme(i) : null,
+        dash: seule && series[i].dash === true ? null : series[i].dash })),
+      references: (Array.isArray(D.references) ? D.references : []).filter((r) => r && (r.axis === 'y2') === bas),
+      // Seule dans sa moitié, une série dit déjà dans la légende ce que l'axe redirait.
+      ...(seule ? { y_title: null, titre_y: null } : {}),
+      ...(bas ? { tete: null, stacked: false, empile: null, unit: unite2, format: null,
+        etiquettes: D.etiquettes === 'ratio' ? null : D.etiquettes,
+        y_format: D.y2_format || D.format2, min: D.min2, max: D.max2,
+        ...(seule ? {} : { y_title: D.y2_title || D.titre_y2, titre_y: null }) }
+        : { unit: unite, x_title: null, titre_x: null }) }, formes.length === 1 ? formes[0] : kind];
+  };
+  return [moitie(false), moitie(true)].filter(([charge]) => charge.series.length);
+}
+
+/* L'unité de chaque moitié. « clics / impressions » en dit deux. Sinon celle
+   du bas est `unit2`, ou ce que dit le nom de sa série (« Panier (€) »). */
+function unitesDesMoities(D, bas) {
+  const unite = String(D.unit || '');
+  const dites = unite.split(' / ').map((u) => u.replace(/\s*\([^()]*\)/g, '').trim());
+  if (dites.length === 2 && !D.unit2) return dites;
+  const dansLeNom = /\((%|€|[kM]€|pts?)[^()]*\)/.exec(bas.map((s) => String(s.name || '')).join(' '));
+  return [unite, String(D.unit2 || (dansLeNom ? dansLeNom[1] : (/^%/.test(unite) ? unite : '')))];
+}
+
+// `moitie` : ce dessin est l'une des deux moitiés d'un graphique, 'haut' ou 'bas' (moitiesDuGraphe).
+function renderChart(el, d, kind, key, big = false, moitie = '') {
   // Une carte mensuelle (`periode: true`) : les mois de la période choisie,
   // découpés AVANT tout le reste — `mois`, `prevus` et les séries qui suivent
   // sont ceux de la période.
   d = periodeDecouper(d);
-  if (charts[key]) { charts[key].destroy(); delete charts[key]; }
+  for (const k of [key, `${key}~bas`]) if (charts[k]) { charts[k].destroy(); delete charts[k]; }
   if (periodeVide(el, d)) return;
   const D = d && typeof d === 'object' ? d : {};
   const labels = Array.isArray(D.labels) ? D.labels : [];
@@ -1577,37 +2069,68 @@ function renderChart(el, d, kind, key, big = false) {
     el.innerHTML = `<div class="rendu-vide">${escHtml(D.vide_txt || 'Aucune donnée à tracer.')}</div>`;
     return;
   }
+  const moities = moitiesDuGraphe(D, kind, series);
+  if (moities) {
+    const cadre = document.createElement('div');
+    cadre.className = 'graphe-moities';
+    // Les deux places d'abord : chaque dessin trouve sa hauteur.
+    const hotes = moities.map(() => cadre.appendChild(document.createElement('div')));
+    for (const h of hotes) h.className = 'graphe-moitie';
+    el.innerHTML = '';
+    el.appendChild(cadre);
+    periodeNoterCouverture(el, periodeCouverture(d));
+    const seule = moities.length === 1;
+    moities.forEach(([charge, forme], i) => {
+      const h = Number(D.hauteur) > 0 && !seule ? Math.round(D.hauteur * (i ? 0.45 : 0.6)) : D.hauteur;
+      renderChart(hotes[i], { ...charge, hauteur: h }, forme, i ? `${key}~bas` : key, big,
+        seule ? '' : (i ? 'bas' : 'haut'));
+    });
+    return;
+  }
   // Une période d'un mois : un libellé seul (son point, son axe : ci-dessous).
   const seul = labels.length === 1;
-  /* Des mois « AAAA-MM » (une charge mensuelle, un KPI en SQL) : l'axe les
-     dit comme le résumé de la période (« oct. 25 »), à plat — Chart.js en
-     saute plutôt que de les pivoter à 45° ; l'infobulle, avec l'année
-     entière. Les libellés de la charge, eux, ne changent pas. */
-  const mensuel = labels.every((l) => typeof l === 'string' && PERIODE_MOIS_RX.test(l));
-  const etiquette = (l) => (mensuel ? periodeMoisCourt(l) : l);
-  const etiquetteLongue = (l) => (mensuel && PERIODE_MOIS_RX.test(String(l || '')) ? periodeLibelle({ debut: l, fin: l }) : l);
+  /* Des moments — des mois « AAAA-MM », « janvier », « 2026-S28 » : l'axe
+     les dit courts (« oct. 25 »), à plat — Chart.js en saute plutôt que de
+     les pivoter à 45° ; l'infobulle les dit entiers. Les libellés de la
+     charge, eux, ne changent pas. */
+  const moments = labels.map(momentCourt);
+  const dansLeTemps = moments.every(Boolean);
+  const etiquette = (l) => (dansLeTemps ? momentCourt(l) || l : l);
+  const etiquetteLongue = momentLong;
+  const couche = barresCouchees(D, kind, labels, series, el.clientWidth);
+  const courts = dansLeTemps || labels.every((l) => !Array.isArray(l) && String(l ?? '').length <= 9);
   // `hauteur` : un empilement qui porte des étiquettes a besoin de place, sinon
-  // les segments minces restent muets. Optionnel — les autres gardent 300 px.
-  const hauteur = Number(D.hauteur);
-  el.innerHTML = `<div class="chart-wrap"${hauteur > 0 && !big
-    ? ` style="height:${hauteur}px"` : ''}><canvas></canvas></div>`;
+  // les segments minces restent muets. Optionnel — les autres gardent 300 px ;
+  // des barres que ce rendu couche prennent la place de leurs noms.
+  const hauteur = Number(D.hauteur) > 0 ? Number(D.hauteur)
+    : (couche && D.horizontal !== true ? 46 + labels.length * (labels.length > 12 ? 30 : 38) : 0);
+  el.innerHTML = `<div class="graphe-haut">${teteDuGrapheHtml(D.tete)}<div class="graphe-legende"></div></div><div class="graphe-axes"></div>
+    <div class="chart-wrap"${hauteur > 0 && !big ? ` style="height:${hauteur}px"` : ''}><canvas></canvas></div>`;
   periodeNoterCouverture(el, periodeCouverture(d));
   const ctx = el.querySelector('canvas');
   const J = jetons();
   const police = policeDesGraphes();
   const fs = (n) => ({ size: big ? n + 3 : n, ...(police ? { family: police } : {}) });
   const fonte = (poids, n) => `${poids} ${big ? n + 3 : n}px ${police || 'sans-serif'}`;
-  const horizontal = D.horizontal === true;
+  const horizontal = couche;
+  // Des barres couchées : un nom prend la hauteur de sa barre, pas une ligne de plus.
+  const parBarre = ((big ? 420 : (hauteur || 300)) - 46) / Math.max(1, labels.length);
+  const rangsDuNom = Math.max(1, Math.min(3, Math.floor(parBarre / 16)));
+  const largeDuNom = Math.max(18, Math.min(rangsDuNom > 1 ? 30 : 44, Math.floor(((el.clientWidth || 700) * 0.4) / 7)));
+  // Des barres debout : leurs noms se coupent entre leurs mots et restent à plat, tant que chacun a sa place.
+  const motsDe = (l) => (Array.isArray(l) ? l : [l]).flatMap((x) => espacesLiees(x ?? '').split(/[ \t\r\n\u00a0]+/));
+  const signes = Math.floor((((el.clientWidth || 0) - 60) / Math.max(1, labels.length) - 8) / 7);
+  const aPlat = !horizontal && !courts && signes >= Math.max(7, ...labels.flatMap(motsDe).map((m) => m.length));
   const axeV = horizontal ? 'x' : 'y';
   const valeurDe = (c) => (horizontal ? c.parsed.x : c.parsed.y);
-  const useY2 = !horizontal && (!!D.y2 || series.some((sr) => sr.axis === 'y2'));
+  const dAvant = series.map((s) => series.length > 1 && serieDAvant(s.name, series.map((x) => x.name)));
+  const principales = series.map((_s, i) => i).filter((i) => !dAvant[i]);
   const prevus = indicesPrevus(D, labels.length);
   const libellePrevu = D.libelle_prevu || '(prév.)';
   const preparation = indicesPreparation(D, labels.length, prevus);
   const libellePreparation = (D.libelles && typeof D.libelles === 'object' && D.libelles.preparation)
     || 'hors activité courante';
   const fmtY = D.y_format || D.format;
-  const fmtY2 = D.y2_format || D.format2;
   /* L'empilement : `stacked` empile tout, et écrit la part dans
      chaque segment ; `empile` (true, ou un nom de pile par série) empile
      les barres sans y toucher — une courbe ne s'empile que si elle le dit. */
@@ -1637,7 +2160,7 @@ function renderChart(el, d, kind, key, big = false) {
           if (!seg) return;
           const haut = Math.abs((seg.base ?? seg.y) - seg.y);
           const pct = Math.round(100 * (Number(ds.data[i]) || 0) / tot);
-          if (haut < corps + 3 || !pct) return;
+          if (haut < corps + 3 || !pct || c2.measureText(`${pct} %`).width > seg.width - 2) return;
           c2.fillStyle = encreSur(ds.couleurBase);
           c2.fillText(`${pct} %`, seg.x, (seg.y + (seg.base ?? seg.y)) / 2);
         });
@@ -1645,9 +2168,9 @@ function renderChart(el, d, kind, key, big = false) {
       c2.restore();
     },
   };
-  /* « ×1,4 » ou « -12 % » au-dessus de chaque barre de la DERNIÈRE série,
-     contre la série précédente (N vs N-1 par mois calendaire, par exemple) :
-     la hausse se lit sans survol. Sur demande du payload (`etiquettes: 'ratio'`). */
+  /* « ×1,4 » ou « −12 % » au-dessus des deux dernières barres, la dernière
+     contre la précédente (N et N-1 d'un même mois, par exemple) : la hausse se
+     lit sans survol. Sur demande du payload (`etiquettes: 'ratio'`). */
   const ratioSurLesBarres = {
     id: 'ratio-barres',
     afterDatasetsDraw(chart) {
@@ -1657,14 +2180,16 @@ function renderChart(el, d, kind, key, big = false) {
       const cur = chart.data.datasets[j].data;
       const c2 = chart.ctx;
       c2.save();
-      c2.font = fonte(600, 10);
+      c2.font = fonte(500, 11.5);
       c2.fillStyle = J.muted;
       c2.textAlign = 'center';
+      const avant = chart.getDatasetMeta(j - 1).data;
       chart.getDatasetMeta(j).data.forEach((barre, i) => {
         if (!prec[i] || cur[i] === null || cur[i] === undefined) return;
         const r = cur[i] / prec[i];
+        const deux = [barre, ...(avant && avant[i] ? [avant[i]] : [])];
         c2.fillText(r >= 1 ? `×${r.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}`
-          : `${Math.round(100 * (r - 1))} %`, barre.x, barre.y - 4);
+          : `−${Math.round(100 * (1 - r))} %`, deux.reduce((s, b) => s + b.x, 0) / deux.length, Math.min(...deux.map((b) => b.y)) - 5);
       });
       c2.restore();
     },
@@ -1682,11 +2207,10 @@ function renderChart(el, d, kind, key, big = false) {
       chart.data.datasets.forEach((ds, j) => {
         if (estLigne(ds) || !chart.isDatasetVisible(j)) return;
         if (D.etiquettes !== true && D.etiquettes !== ds.label) return;
-        const f = ds.yAxisID === 'y2' ? fmtY2 : fmtY;
         chart.getDatasetMeta(j).data.forEach((b, i) => {
           const v = ds.data[i];
           if (v === null || v === undefined || !Number.isFinite(Number(v))) return;
-          const txt = fmtValeur(Number(v), f === 'eur' ? 'eur_k' : f);
+          const txt = fmtValeur(Number(v), fmtY === 'eur' ? 'eur_k' : fmtY);
           if (horizontal) {
             c2.textAlign = 'left';
             c2.textBaseline = 'middle';
@@ -1715,7 +2239,7 @@ function renderChart(el, d, kind, key, big = false) {
       c2.save();
       c2.font = fonte(600, 12);
       references.forEach((r) => {
-        const echelle = chart.scales[r.axis === 'y2' && useY2 ? 'y2' : axeV];
+        const echelle = chart.scales[axeV];
         if (!echelle) return;
         const p = echelle.getPixelForValue(Number(r.valeur));
         const bornes = horizontal ? [aire.left, aire.right] : [aire.top, aire.bottom];
@@ -1755,15 +2279,30 @@ function renderChart(el, d, kind, key, big = false) {
     },
   };
   /* Chaque série peut déclarer sa FORME (`kind` : bar | line — un graphe
-     mixte), son POINTILLÉ (`dash` : true ou un motif) et son AXE (`axis` :
-     y | y2). Sans `dash` à `true` ni motif, une série dont le nom contient
-     « N-1 » est pointillée ; la série nommée par `d.y2` va à droite. */
+     mixte) et son POINTILLÉ (`dash` : true ou un motif). Sans `dash` à `true`
+     ni motif, une série de l'année d'avant (serieDAvant) est pointillée. */
+  const nomDeCouleur = (i) => series[i].couleur || (Array.isArray(D.colors) ? D.colors[i] : null);
+  const couleurDite = (i, repli) => (nomDeCouleur(i) ? couleurJeton(nomDeCouleur(i), repli) : repli);
+  const estCourbe = (s) => (s.kind === 'line' || s.kind === 'bar' ? s.kind : kind) !== 'bar';
+  const couleurDeSerie = (i) => {
+    // Le rang se compte sur les séries de la période : l'année d'avant n'en prend pas un.
+    if (!dAvant[i]) return couleurDite(i, serie(principales.indexOf(i)));
+    const pale = estCourbe(series[i]) ? 0.62 : 0.32;
+    const paire = principales.length > 1
+      ? principales.find((j) => mesureDeSerie(series[j].name) === mesureDeSerie(series[i].name)) : undefined;
+    const teinte = paire === undefined ? null : couleurDite(paire, serie(principales.indexOf(paire)));
+    // Un gris ne dit rien de plus que « l'année d'avant » : elle garde sa teinte pâle.
+    const dite = nomDeCouleur(i) && !/^(?:neutre|muted|var\(--muted\))$/.test(nomDeCouleur(i)) ? couleurJeton(nomDeCouleur(i), J.muted) : null;
+    if (dite && dite !== teinte) return dite;
+    return alpha(teinte || J.muted, pale);
+  };
+  const courbes = principales.filter((i) => estCourbe(series[i]));
+  const aRemplir = [];     // les courbes dont la fin est prévue : remplirLaCourbe
   const datasets = series.map((s, i) => {
-    const nomCouleur = s.couleur || (Array.isArray(D.colors) ? D.colors[i] : null);
-    const base = nomCouleur ? couleurJeton(nomCouleur, serie(i)) : serie(i);
-    const forme = s.kind === 'line' || s.kind === 'bar' ? s.kind : kind;
+    const base = couleurDeSerie(i);
+    const forme = estCourbe(s) ? 'line' : 'bar';
     const dash = s.dash === true ? [6, 4]
-      : Array.isArray(s.dash) ? s.dash : (/N-1/.test(String(s.name)) ? [5, 4] : []);
+      : Array.isArray(s.dash) ? s.dash : (dAvant[i] ? [5, 4] : []);
     const parPoint = Array.isArray(s.etats)
       ? labels.map((_l, j) => (s.etats[j] ? couleurJeton(s.etats[j], base) : base)) : null;
     const couleurDe = (j) => (parPoint ? parPoint[j] : base);
@@ -1773,11 +2312,12 @@ function renderChart(el, d, kind, key, big = false) {
       ...(s.kind ? { type: s.kind === 'bar' ? 'bar' : 'line' } : {}),
       borderDash: dash,
       couleurBase: base,
-      ...(horizontal ? {} : { yAxisID: s.axis === 'y2' || (useY2 && D.y2 && s.name === D.y2) ? 'y2' : 'y' }),
       ...(pileNommee ? { stack: s.empile ? String(s.empile) : (D.empile && forme === 'bar' ? 'pile' : `s${i}`) } : {}),
     };
     if (forme === 'bar') {
-      const pleine = (j) => alpha(couleurDe(j), 0.85);
+      const pleine = (j) => alpha(couleurDe(j), dAvant[i] ? 1 : 0.9);
+      const vues = parPoint ? [...new Set(parPoint.filter((_c, j) => ds.data[j] !== null && ds.data[j] !== undefined))] : [];
+      if (vues.length && !vues.includes(base)) ds.peintes = vues.slice(0, 3);
       return Object.assign(ds, {
         backgroundColor: parPoint || prevus.size
           ? labels.map((_l, j) => (prevus.has(j) ? hachures(couleurDe(j)) : pleine(j))) : pleine(0),
@@ -1787,7 +2327,9 @@ function renderChart(el, d, kind, key, big = false) {
         borderWidth: prevus.size ? labels.map((_l, j) => (prevus.has(j) ? 1.2 : 0)) : 0,
         borderRadius: big ? 8 : 4,
         borderSkipped: 'start',
-        maxBarThickness: big ? 64 : 24,
+        maxBarThickness: big ? 64 : (!horizontal && (el.clientWidth || 0) > 110 * labels.length ? 44 : 28),
+        categoryPercentage: 0.72,
+        barPercentage: 0.88,
       });
     }
     // Un seul libellé (une période d'un mois) : une ligne sans point ne se
@@ -1795,15 +2337,24 @@ function renderChart(el, d, kind, key, big = false) {
     // toujours, et assez gros pour se voir seul (l'axe le centre : axeLibelles).
     const points = seul || (s.points !== false && (parPoint || s.points === true));
     const rayon = seul ? (big ? 6 : 5) : (big ? 4 : 3);
+    // La courbe de la période, seule de son espèce, se remplit d'un dégradé.
+    const remplie = s.remplir !== undefined ? !!s.remplir : (!s.kind && !dAvant[i] && courbes.length === 1);
+    if (remplie && prevus.size) aRemplir.push([i, degrade(base)]);
     return Object.assign(ds, {
       borderColor: base,
-      backgroundColor: alpha(base, 0.12),
-      fill: s.remplir !== undefined ? (s.remplir ? 'origin' : false) : (forme !== 'bar' && i === 0 && !s.kind),
-      borderWidth: 2,
-      tension: 0.35,
+      backgroundColor: remplie ? degrade(base) : alpha(base, 0.12),
+      fill: remplie && !prevus.size ? 'origin' : false,
+      borderWidth: dAvant[i] ? 1.75 : (big ? 3.5 : 2.5),
+      // Lissée sans jamais dépasser ses points : la courbe ne montre pas un creux qui n'existe pas.
+      cubicInterpolationMode: 'monotone',
+      ...(dAvant[i] ? { order: 1 } : {}),
+      borderCapStyle: dash.length ? 'butt' : 'round',
+      borderJoinStyle: 'round',
       pointRadius: points ? rayon : 0,
-      pointHoverRadius: seul ? rayon + 1 : 4,
+      pointHoverRadius: seul ? rayon + 1 : (dAvant[i] ? 3.5 : 5),
       pointBorderWidth: 0,
+      pointHoverBorderWidth: 2,
+      pointHoverBorderColor: J.panel,
       pointBackgroundColor: parPoint || prevus.size
         ? labels.map((_l, j) => (prevus.has(j) ? alpha(couleurDe(j), 0.45) : couleurDe(j))) : base,
       ...(prevus.size ? { segment: { borderDash: (c) => (prevus.has(c.p1DataIndex) ? [5, 4] : undefined) } } : {}),
@@ -1813,25 +2364,30 @@ function renderChart(el, d, kind, key, big = false) {
      s'écrivent en compact (k€, M€) ; l'infobulle donne le nombre entier. */
   const formatAxe = (f) => (f === 'eur' || f === 'eur_k' ? (v) => fmtValeur(v, 'eur_k')
     : f === 'pct' ? (v) => fmtValeur(v, 'pct') : null);
-  const titreAxe = (t) => (t ? { title: { display: true, text: String(t), color: J.muted, font: fs(13) } } : {});
+  // Le nom d'un axe se lit à plat, au-dessus du graphique (`.graphe-axes`) : le canevas ne le pivote plus.
+  const titreAxe = (t) => (t ? { title: { display: horizontal, text: String(t), color: J.muted, font: fs(13) } } : {});
   const borne = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined);
-  const cbY = formatAxe(fmtY);
-  const cbY2 = formatAxe(fmtY2);
-  const iY2 = series.findIndex((sr) => sr.axis === 'y2' || (D.y2 && sr.name === D.y2));
-  const cY2 = iY2 >= 0 ? datasets[iY2].couleurBase : serie(1);
+  // Sans format ni nom d'axe, le signe de l'unité (« % », « M€ ») suit chaque graduation.
+  const signeAxe = !D.y_title && !D.titre_y && /^(?:%|€|[kM]€|pts?)$/.test(String(D.unit || '').trim()) ? String(D.unit).trim() : '';
+  const cbY = formatAxe(fmtY) || (signeAxe ? (v) => `${fmt(v)} ${signeAxe}` : null);
   // Une référence hors des données reste dans le cadre : l'axe s'étend jusqu'à elle.
-  const etendue = (axe) => {
-    const v = references.filter((r) => (r.axis === 'y2' && useY2 ? 'y2' : axeV) === axe).map((r) => Number(r.valeur));
-    return v.length ? { suggestedMin: Math.min(...v), suggestedMax: Math.max(...v) } : {};
-  };
+  const visees = references.map((r) => Number(r.valeur));
+  // Des parts empilées font 100 : un arrondi (100,1) n'ouvre pas une graduation de plus.
+  const piles = empile && (fmtY === 'pct' || signeAxe === '%')
+    ? labels.map((_l, j) => series.reduce((s, x) => s + (Number((x.values || [])[j]) || 0), 0)) : [];
+  const cent = piles.some((t) => t > 99) && piles.every((t) => t <= 101);
   const axeValeurs = {
     stacked: empile,
-    ticks: { color: J.muted, font: fs(13), padding: 8, maxTicksLimit: 7, ...(cbY ? { callback: cbY } : {}) },
+    ...(horizontal ? {} : { position: 'right' }),
+    ticks: { color: J.muted, font: fs(13), padding: 12, maxTicksLimit: moitie || (horizontal && el.clientWidth < 560) ? 5 : 7,
+      ...(horizontal ? { maxRotation: 0, autoSkipPadding: 14 } : {}), ...(cbY ? { callback: cbY } : {}) },
     grid: { color: J.grille, drawTicks: false },
     border: { display: false, dash: [3, 4] },
-    ...etendue(axeV),
+    // Deux moitiés : la même place à droite pour les nombres, et les mois tombent les uns sous les autres.
+    ...(moitie ? { afterFit(axe) { axe.width = Math.max(axe.width, big ? 96 : 76); } } : {}),
+    ...(visees.length ? { suggestedMin: Math.min(...visees), suggestedMax: Math.max(...visees) } : {}),
     ...(borne(D.min) !== undefined ? { min: borne(D.min) } : {}),
-    ...(borne(D.max) !== undefined ? { max: borne(D.max) } : {}),
+    ...(borne(D.max) !== undefined ? { max: borne(D.max) } : cent ? { max: 100 } : {}),
     ...titreAxe(D.y_title || D.titre_y),
   };
   /* Un seul libellé : l'axe se décale d'une demi-case de chaque côté, comme
@@ -1839,39 +2395,39 @@ function renderChart(el, d, kind, key, big = false) {
      son libellé, pas dans le coin des deux axes. */
   const axeLibelles = {
     stacked: empile,
-    ticks: { color: J.muted, font: fs(13), padding: 6, maxRotation: horizontal || mensuel ? 0 : 45, autoSkip: !horizontal,
-      ...(mensuel ? { autoSkipPadding: 12, callback(v) { return etiquette(this.getLabelForValue(v)); } } : {}) },
+    ticks: { color: J.muted, font: fs(13), padding: 6, maxRotation: horizontal || courts || aPlat || kind === 'line' ? 0 : 45, autoSkip: !horizontal && !aPlat,
+      autoSkipPadding: 12, ...(moitie === 'haut' ? { display: false } : {}),
+      ...(dansLeTemps ? { callback(v) { return etiquette(this.getLabelForValue(v)); } } : {}),
+      ...(aPlat ? { callback(v) {
+        const l = this.getLabelForValue(v);
+        return (Array.isArray(l) ? l : [l]).flatMap((x) => enLignes(String(x), signes)).slice(0, 4);
+      } } : {}),
+      ...(horizontal ? { callback(v) { const l = this.getLabelForValue(v); return Array.isArray(l) ? l : enLignes(l, largeDuNom, rangsDuNom); } } : {}) },
     grid: { display: false },
     border: { color: J.grille },
-    ...(seul ? { offset: true } : {}),
+    ...(seul || moitie ? { offset: true } : {}),
+    ...(moitie ? { afterFit(axe) { axe.paddingLeft = 16; axe.paddingRight = 0; } } : {}),
   };
-  const axeDroit = {
-    position: 'right',
-    ticks: { color: cY2, font: fs(13), padding: 8, maxTicksLimit: 7, ...(cbY2 ? { callback: cbY2 } : {}) },
-    grid: { display: false },
-    border: { display: false },
-    ...etendue('y2'),
-    ...(borne(D.min2) !== undefined ? { min: borne(D.min2) } : {}),
-    ...(borne(D.max2) !== undefined ? { max: borne(D.max2) } : {}),
-    ...titreAxe(D.y2_title || D.titre_y2),
-  };
-  /* La légende en pastilles, sur la couleur de BASE de chaque série ; une
-     entrée « prévu » quand des points le sont (elle explique les hachures,
-     elle ne masque rien). */
+  /* La légende, sur la couleur de BASE de chaque série ; une entrée « prévu »
+     quand des points le sont (elle explique les hachures, elle ne masque
+     rien). Elle s'écrit en HTML au-dessus du graphique (legendeDuGraphe) :
+     le canevas garde toute sa hauteur, sur un téléphone aussi. */
+  const avecLegende = datasets.length > 1 || prevus.size > 0 || !!moitie;
   const legende = {
-    display: datasets.length > 1 || prevus.size > 0,
+    display: false,
     align: 'start',
     labels: {
       color: J.muted, font: fs(14), usePointStyle: true, boxWidth: 10, boxHeight: 10, padding: 18,
       generateLabels: (chart) => {
         const items = chart.data.datasets.map((ds, i) => ({
-          text: ds.label, fillStyle: ds.couleurBase, strokeStyle: ds.couleurBase, fontColor: J.muted,
+          text: ds.label, fillStyle: ds.couleurBase, strokeStyle: ds.couleurBase, couleur: ds.couleurBase, fontColor: J.muted,
           lineWidth: estLigne(ds) ? 2 : 0, lineDash: ds.borderDash, hidden: !chart.isDatasetVisible(i),
-          datasetIndex: i, pointStyle: estLigne(ds) ? 'line' : 'rectRounded',
+          datasetIndex: i, pointStyle: estLigne(ds) ? 'line' : 'rectRounded', peintes: ds.peintes,
         }));
         if (prevus.size) {
           const barres = chart.data.datasets.some((ds) => !estLigne(ds));
           items.push({ text: D.legende_prevu || 'prévu', fontColor: J.muted, hidden: false,
+            couleur: !barres && courbes.length === 1 ? datasets[courbes[0]].couleurBase : J.muted,
             fillStyle: barres ? hachures(J.muted) : J.muted, strokeStyle: J.muted,
             lineWidth: barres ? 1 : 2, lineDash: barres ? [] : [3, 2], pointStyle: barres ? 'rectRounded' : 'line' });
         }
@@ -1886,16 +2442,50 @@ function renderChart(el, d, kind, key, big = false) {
       }
     },
   };
-  /* L'infobulle sur le panneau, aux jetons : la boîte sombre de Chart.js
-     jurait sur un thème clair. Le mois prévu le dit dans son titre, le mois
-     hors activité courante (`phases` : preparation) aussi ; les
-     lignes propres à un point (`infobulles`) suivent les valeurs. */
+  /* La bulle d'un point, sur le panneau : le mois prévu le dit dans son
+     titre, le mois hors activité courante (`phases` : preparation) aussi ;
+     les lignes propres à un point (`infobulles`) suivent les valeurs. Elle
+     s'écrit en HTML (bulleDuGraphe), les valeurs calées à droite. */
   const infobulles = Array.isArray(D.infobulles) ? D.infobulles : null;
+  const lignesPropres = (i) => (infobulles ? lignesInfobulle(infobulles[i]) : []);
   const valeurTexte = (v, f) => {
     if (v === null || v === undefined || Number.isNaN(v)) return '—';
     return f ? fmtValeur(v, f === 'eur_k' ? 'eur' : f) : `${fmt(v)} ${D.unit || ''}`.trim();
   };
+  /* L'écart d'un point à l'année d'avant : quand la charge n'en dit rien, et
+     qu'une seule série se compare à une seule. En points pour un taux. */
+  const ecartDuPoint = (points) => {
+    if (principales.length !== 1 || dAvant.filter(Boolean).length !== 1) return null;
+    if (points[0] && /écart|N-1|%/i.test(lignesPropres(points[0].dataIndex).join(' '))) return null;
+    const lire = (avant) => {
+      const c = points.find((x) => dAvant[x.datasetIndex] === avant);
+      return c ? valeurDe(c) : null;
+    };
+    const [n, n1] = [lire(false), lire(true)];
+    if (!Number.isFinite(n) || !Number.isFinite(n1) || n === null || n1 === null) return null;
+    const taux = String(D.unit || '').trim().startsWith('%') || fmtY === 'pct';
+    if (!taux && !n1) return null;
+    const v = taux ? n - n1 : (100 * (n - n1)) / Math.abs(n1);
+    const dit = v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+    const sens = D.good_direction === 'down' ? -1 : 1;
+    return { nom: 'Écart', valeur: `${dit}${taux ? ' pt' : ' %'}`,
+      etat: Math.abs(v) < 0.05 ? 'neutre' : (v * sens > 0 ? 'bon' : 'mauvais') };
+  };
+  const contenuDeLaBulle = (points) => {
+    const cb = infobulle.callbacks;
+    const pied = cb.footer ? cb.footer(points) : '';
+    const lignes = points.filter((c) => valeurDe(c) !== null && valeurDe(c) !== undefined).map((c) => {
+      const dit = String(cb.label(c)).trim();
+      const nom = String(c.dataset.label === undefined || c.dataset.label === null ? '' : c.dataset.label);
+      return { couleur: c.dataset.couleurBase, nom, valeur: dit.startsWith(`${nom} : `) ? dit.slice(nom.length + 3) : dit };
+    });
+    const ecart = ecartDuPoint(points);
+    return { titre: cb.title(points), lignes: ecart ? [...lignes, ecart] : lignes,
+      suite: [...(pied ? [pied] : []), ...(cb.afterBody ? cb.afterBody(points) : [])] };
+  };
   const infobulle = {
+    enabled: false,
+    external: (contexte) => bulleDuGraphe(el.querySelector('.chart-wrap'), contexte, contenuDeLaBulle),
     backgroundColor: J.panel, titleColor: J.texte, bodyColor: J.texte, footerColor: J.muted,
     borderColor: J.border, borderWidth: 1, padding: 12, cornerRadius: 10, boxPadding: 5, caretSize: 6,
     usePointStyle: true, bodySpacing: 4,
@@ -1909,8 +2499,7 @@ function renderChart(el, d, kind, key, big = false) {
       // quand les valeurs SONT déjà des pourcentages — elle vaudrait la
       // valeur elle-même.
       label: (c) => {
-        const f = c.dataset.yAxisID === 'y2' ? fmtY2 : fmtY;
-        const v = valeurTexte(valeurDe(c), f);
+        const v = valeurTexte(valeurDe(c), fmtY);
         if (!D.stacked) return ` ${c.dataset.label} : ${v}`;
         const tot = totalEmpile(c.chart, c.dataIndex);
         return D.unit === '%' || !tot
@@ -1925,21 +2514,84 @@ function renderChart(el, d, kind, key, big = false) {
       ...(infobulles ? { afterBody: (items) => (items.length ? lignesInfobulle(infobulles[items[0].dataIndex]) : []) } : {}),
     },
   };
+  /* Sous le pointeur : un trait vertical pour des courbes, une bande pâle
+     pour des barres. Au repos, le dernier point de la courbe de la période
+     se voit : c'est celui que le chiffre raconte. */
+  const reperes = {
+    id: 'reperes',
+    beforeDatasetsDraw(chart) {
+      aRemplir.forEach(([j, teinte]) => remplirLaCourbe(chart, j, teinte));
+      const actif = horizontal || typeof chart.getActiveElements !== 'function' ? null : chart.getActiveElements()[0];
+      if (!actif) return;
+      const { top, bottom } = chart.chartArea;
+      const c2 = chart.ctx;
+      c2.save();
+      if (chart.data.datasets.every(estLigne)) {
+        c2.strokeStyle = alpha(J.muted, 0.55);
+        c2.lineWidth = 1;
+        c2.setLineDash([3, 3]);
+        c2.beginPath();
+        c2.moveTo(actif.element.x, top);
+        c2.lineTo(actif.element.x, bottom);
+        c2.stroke();
+      } else {
+        const pas = (chart.chartArea.right - chart.chartArea.left) / Math.max(1, labels.length);
+        c2.fillStyle = alpha(J.muted, 0.08);
+        c2.fillRect(chart.chartArea.left + pas * actif.index, top, pas, bottom - top);
+      }
+      c2.restore();
+    },
+    afterDatasetsDraw(chart) {
+      if (seul || horizontal || courbes.length !== 1 || series.some((s) => s.kind || s.points)) return;
+      const j = courbes[0];
+      if (!chart.isDatasetVisible(j)) return;
+      const valeurs = chart.data.datasets[j].data;
+      let i = valeurs.length - 1;
+      while (i >= 0 && (valeurs[i] === null || valeurs[i] === undefined)) i -= 1;
+      const pt = i >= 0 ? chart.getDatasetMeta(j).data[i] : null;
+      if (!pt) return;
+      const c2 = chart.ctx;
+      const base = chart.data.datasets[j].couleurBase;
+      const rond = (r, teinte) => { c2.fillStyle = teinte; c2.beginPath(); c2.arc(pt.x, pt.y, r, 0, 2 * Math.PI); c2.fill(); };
+      c2.save();
+      rond(big ? 13 : 10, alpha(base, 0.16));
+      rond(big ? 8 : 6, J.panel);
+      rond(big ? 6 : 4.5, base);
+      c2.restore();
+    },
+  };
+  // Le nom de l'axe, à plat, au-dessus de ses nombres.
+  const nomY = D.y_title || D.titre_y;
+  const axes = el.querySelector('.graphe-axes');
+  if (axes) axes.innerHTML = horizontal || !nomY ? '' : `<span>${escHtml(String(nomY))}</span>`;
+  // Celui du bas (`x_title`), sous le graphique : ce que comptent ses libellés.
+  const nomX = horizontal ? '' : D.x_title || D.titre_x;
+  if (nomX) el.querySelector('.chart-wrap').insertAdjacentHTML('afterend', `<p class="graphe-axe-x">${escHtml(String(nomX))}</p>`);
   charts[key] = new Chart(ctx, {
     type: kind === 'bar' ? 'bar' : 'line',
     data: { labels, datasets },
-    plugins: [partsDansLesSegments, ratioSurLesBarres, valeursSurLesBarres, lignesDeReference],
+    plugins: [partsDansLesSegments, ratioSurLesBarres, valeursSurLesBarres, lignesDeReference, reperes],
     options: {
       ...(horizontal ? { indexAxis: 'y' } : {}),
-      responsive: true, maintainAspectRatio: false, animation: false,
+      responsive: true, maintainAspectRatio: false, animation: false, locale: 'fr-FR',
       interaction: { mode: 'index', intersect: false, ...(horizontal ? { axis: 'y' } : {}) },
-      layout: { padding: { top: D.etiquettes && !horizontal ? 16 : 4, right: D.etiquettes && horizontal ? 48 : 4 } },
+      layout: { padding: { top: D.etiquettes && !horizontal ? 16 : 10, right: D.etiquettes && horizontal ? 48 : 0 } },
       plugins: { legend: legende, tooltip: infobulle },
       scales: horizontal
         ? { x: axeValeurs, y: axeLibelles }
-        : { x: axeLibelles, y: axeValeurs, ...(useY2 ? { y2: axeDroit } : {}) },
+        : { x: axeLibelles, y: axeValeurs },
     },
   });
+  if (avecLegende) {
+    const graphe = charts[key];
+    const visibles = new Set(datasets.map((_ds, i) => i));
+    legendeDuGraphe(el.querySelector('.graphe-legende'),
+      legende.labels.generateLabels({ data: { datasets }, isDatasetVisible: (i) => visibles.has(i) }),
+      (i) => {
+        if (visibles.has(i)) { visibles.delete(i); graphe.hide(i); } else { visibles.add(i); graphe.show(i); }
+        return visibles.has(i);
+      });
+  }
 }
 
 /* LE TEXTE D'UN TABLEAU. Ce qu'une charge y pose — un en-tête, une cellule,
@@ -1992,15 +2644,15 @@ function lienSur(u) {
 
 function cellHtml(v) {
   if (v && typeof v === 'object') {
-    if (v.html !== undefined && v.html !== null) return String(v.html);
+    if (v.html !== undefined && v.html !== null) return htmlChiffre(v.html);
     const texte = v.text ?? v.href;
     if (texte !== undefined && texte !== null) {
       const href = lienSur(v.href);
       return href ? `<a href="${escHtml(href)}" target="_blank" rel="noopener">${texteHtml(texte)}</a>`
-        : texteHtml(texte);
+        : phraseHtml(texte);
     }
   }
-  return fmtHtml(v);
+  return typeof v === 'string' ? phraseHtml(v) : texteHtml(chiffreDit(v));
 }
 
 /* Un en-tête, une ligne de groupe : `{html}` tel quel, sinon son texte,
@@ -2031,7 +2683,10 @@ function teteDeLigne(v) {
   return v === null || v === undefined ? '' : String(v);
 }
 
-const TABLE_PAGE_SIZE = 25;
+/* Sans `page_size`, un tableau montre dix lignes, et le reste se demande ;
+   s'il n'en a que quelques-unes de plus, il se lit d'un coup. */
+const TABLE_PAGE_SIZE = 10;
+const TABLE_D_UN_COUP = 14;
 const tableState = {};
 
 function renderTable(el, d, key) {
@@ -2043,36 +2698,161 @@ function renderTable(el, d, key) {
   drawTable(key);
 }
 
-/* Les colonnes de nombres d'un tableau, calées à droite : toutes leurs
-   cellules pleines sont un nombre, seul ou suivi de son unité (« 12 % »,
-   « 3,4 k€ »). La première colonne nomme la ligne : jamais elle. */
-const CELLULE_NOMBRE = /^[+\-−–≈~<>≤≥]?\s*\d[\d\s.,]*(?:\s?[^\d\s]{1,8})?$/u;
+/* Les colonnes de nombres d'un tableau, calées à droite : leurs cellules
+   pleines sont un nombre, seul ou suivi de son unité (« 12 % », « 3,4 k€ »),
+   ou deux nombres comparés (« 61 / 60 »). Quelques mots courts n'y changent
+   rien (« en cours », « à venir ») tant que deux cellules sur trois comptent.
+   La première colonne nomme la ligne : jamais elle. */
+const CELLULE_NOMBRE = /^[+\-−–≈~<>≤≥]?\s*\d[\d\s.,]*(?:\s?\/\s?\d[\d\s.,]*)?(?:\s?[^\d\s]{1,8})?$/u;
 const CELLULE_SANS_VALEUR = /^[—–\-]?$/;
 function colonnesDeNombres(d) {
   const lignes = d.rows.filter((r) => Array.isArray(r)).slice(0, 300);
   return d.columns.map((_c, i) => {
     if (i === 0) return false;
-    const pleines = lignes.map((r) => String(texteLu(r[i])).trim()).filter((t) => !CELLULE_SANS_VALEUR.test(t));
-    return pleines.length > 0 && pleines.every((t) => CELLULE_NOMBRE.test(t));
+    const pleines = lignes.map((r) => String(texteLu(r[i])).replace(/<[^>]*>/g, '').trim()).filter((t) => !CELLULE_SANS_VALEUR.test(t));
+    const mots = pleines.filter((t) => !CELLULE_NOMBRE.test(t));
+    return pleines.length > 0 && mots.length <= pleines.length / 3 && mots.every((t) => t.length <= 14 && !/\d/.test(t));
   });
+}
+
+/* Les colonnes dont un entier est un nom, pas un compte : la première, qui
+   nomme la ligne (une année, un département, un numéro), et une colonne
+   d'années. Il s'y lit sans séparateur : « 2026 », jamais « 2 026 ». */
+const COLONNE_D_ANNEES = /(?:^|[^\p{L}])(?:ann[ée]es?|exercice|cohorte|millésime)(?!\p{L})/iu;
+function colonnesDeNoms(d) {
+  const lignes = d.rows.filter((r) => Array.isArray(r)).slice(0, 300);
+  return d.columns.map((c, i) => i === 0 || (COLONNE_D_ANNEES.test(String(texteLu(c)))
+    && lignes.every((r) => typeof r[i] !== 'number' || (Number.isInteger(r[i]) && r[i] >= 1900 && r[i] <= 2100))));
+}
+
+/* Les colonnes de textes longs : elles passent à la ligne. Les autres
+   tiennent sur une seule, le tableau défile s'il est plus large que sa carte. */
+function colonnesDeTextes(d, nombres) {
+  const lignes = d.rows.filter((r) => Array.isArray(r)).slice(0, 300);
+  return d.columns.map((_c, i) => !nombres[i]
+    && lignes.some((r) => String(texteLu(r[i])).replace(/<[^>]*>/g, '').trim().length > (i ? 42 : 34)));
+}
+
+/* Un titre de colonne court : la parenthèse qui le précise, puis ce qui suit
+   sa virgule, se lisent dans son infobulle et sous « Détail et source ».
+   L'unité reste. « Dépense 01/01 → 27/12, arrêtée (€ HT, hors marque) » →
+   « Dépense 01/01 → 27/12 (€ HT) ». Deux titres qui deviendraient les mêmes
+   restent entiers. */
+const UNITE_DITE = /^((?:€|[kM]€|%|pts?|bps|jours?|j|h|n)(?:\s+(?:HT|TTC))?)(?=\s*[,;:—–=<]|\s*$)/;
+function titreDeColonne(texte) {
+  let t = String(texte).trim();
+  if (t.length <= 26) return t;
+  const unites = [];
+  const sansNote = t.replace(/\s*\(([^()]{9,})\)/g, (tout, dedans, ou) => {
+    if (ou < 3) return tout;
+    const u = UNITE_DITE.exec(dedans.trim());
+    if (u) unites.push(u[1]);
+    return '';
+  }).trim();
+  t = sansNote;
+  if (t.length > 40) {
+    const [debut, ...suite] = t.split(/,\s+/);
+    if (suite.length && debut.length >= 8) {
+      for (const s of suite) {
+        const u = UNITE_DITE.exec(s) || /\(((?:€|[kM]€|%)(?:\s+(?:HT|TTC))?)\)/.exec(s);
+        if (u) unites.push(u[1]);
+      }
+      t = debut;
+    }
+  }
+  return unites.length && !t.includes(unites[0]) ? `${t} (${unites[0]})` : t;
+}
+function titresDeColonnes(colonnes) {
+  const entiers = colonnes.map((c) => (c && typeof c === 'object' ? null : String(c ?? '')));
+  const courts = entiers.map((t) => (t === null ? null : titreDeColonne(t)));
+  return courts.map((t, i) => (t !== null && courts.some((x, j) => j !== i && x === t) ? entiers[i] : t));
+}
+
+/* Trier : un clic sur un titre de colonne range du plus grand au plus petit
+   (un texte, de A à Z), un deuxième à l'envers, un troisième rend l'ordre du
+   calcul. La ligne du total ne bouge pas ; un tableau en groupes, dont
+   l'ordre dit quelque chose, ne se trie pas. */
+const MULTIPLES = { k: 1e3, M: 1e6, Md: 1e9 };
+function cleDeTri(v, nombre) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  const t = String(texteLu(v)).replace(/<[^>]*>/g, '').trim();
+  if (CELLULE_SANS_VALEUR.test(t)) return null;
+  if (!nombre) {
+    const jour = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+    return jour ? `${jour[3]}-${jour[2].padStart(2, '0')}-${jour[1].padStart(2, '0')}` : t;
+  }
+  const m = /([+\-−–]?)\s*(\d[\d\s.,]*)(?:(k|Md|M)(?=€|\s|$))?/u.exec(t);
+  if (!m) return null;
+  const n = parseFloat(m[2].replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? (/[\-−–]/.test(m[1]) ? -1 : 1) * n * (MULTIPLES[m[3]] || 1) : null;
+}
+function trierLesLignes(lignes, tri, nombre) {
+  const cles = new Map(lignes.map((r) => [r, cleDeTri(r[tri.col], nombre)]));
+  const ordre = (a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b
+    : String(a).localeCompare(String(b), 'fr', { numeric: true, sensitivity: 'base' }));
+  return lignes.slice().sort((x, y) => {
+    const [a, b] = [cles.get(x), cles.get(y)];
+    if (a === null || b === null) return (a === null) - (b === null);   // sans valeur : à la fin, dans les deux sens
+    return tri.sens * ordre(a, b);
+  });
+}
+
+/* La place minimale d'une colonne : un titre long tient sur trois lignes, un
+   texte long sur trois ou quatre. Le tableau défile de côté s'il le faut,
+   il ne s'étire pas en hauteur. → une largeur CSS, ou ''. */
+function placeDeColonne(titre, plusLong) {
+  const t = String(titre ?? '');
+  const mot = Math.max(0, ...t.split(/\s+/).map((m) => m.length));
+  const texte = plusLong > 200 ? 430 : (plusLong > 100 ? 320 : 0);
+  if (texte) return `${texte}px`;
+  return t.length > 22 ? `${Math.min(19, Math.max(mot + 1, Math.ceil(t.length / 3) + 2))}ch` : '';
+}
+
+/* Sur un téléphone, un tableau qui défile de côté ne serre plus ses titres :
+   la largeur, en lettres, où celui-ci tient sur trois lignes (style.css,
+   `.ample`), ou 0 s'il y tient déjà. */
+function titreSurTroisLignes(titre) {
+  const mots = String(titre ?? '').split(/\s+/).filter(Boolean);
+  if (mots.length < 4) return 0;
+  const lignes = (large) => mots.reduce(([n, reste], m) => (reste >= m.length + 1 ? [n, reste - m.length - 1] : [n + 1, large - m.length]), [0, 0])[0];
+  let large = Math.max(...mots.map((m) => m.length));
+  while (lignes(large) > 3) large += 1;
+  return large;
 }
 
 function drawTable(key) {
   const st = tableState[key];
   const { el, d } = st;
   const nombres = colonnesDeNombres(d);
-  const num = (i) => (nombres[i] ? ' class="num"' : '');
-  const head = d.columns.map((c, i) => `<th${num(i)}>${texteOuHtml(c)}</th>`).join('');
+  const noms = colonnesDeNoms(d);
+  const textes = colonnesDeTextes(d, nombres);
+  const plusLongs = d.columns.map((_c, i) => (textes[i] ? Math.max(0, ...d.rows.filter((r) => Array.isArray(r)).slice(0, 300)
+    .map((r) => String(texteLu(r[i])).replace(/<[^>]*>/g, '').trim().length)) : 0));
+  const num = (i) => (nombres[i] ? ' class="num"' : (textes[i] ? ' class="long"' : ''));
+  const titres = titresDeColonnes(d.columns);
+  const triable = d.rows.length > 2 && d.rows.every((r) => Array.isArray(r));
+  const head = d.columns.map((c, i) => {
+    const dit = titres[i] === null ? texteOuHtml(c) : phraseHtml(titres[i]);
+    const entier = titres[i] !== null && titres[i] !== String(c) ? ` title="${escHtml(c)}"` : '';
+    const sens = st.tri && st.tri.col === i ? ` aria-sort="${st.tri.sens > 0 ? 'ascending' : 'descending'}"` : '';
+    const place = titres[i] === null ? '' : placeDeColonne(titres[i], plusLongs[i]);
+    const lettres = titres[i] === null ? 0 : titreSurTroisLignes(titres[i]);
+    const style = [place && `--place:${place}`, lettres && `--titre:${lettres}`].filter(Boolean).join(';');
+    return `<th${num(i)}${entier}${sens}${style ? ` style="${style}"` : ''}>${triable && dit.trim() ? `<button type="button" class="th-tri" data-tri="${i}"><span>${dit}</span></button>` : dit}</th>`;
+  }).join('');
+  st.colonnes = d.columns.filter((c, i) => titres[i] !== null && titres[i] !== String(c)).map(String);
   // Ligne TOTAL épinglée : reste visible en tête de chaque page. Elle se
   // déclare (`total_epingle: true`, la première ligne) ou commence par
-  // « TOTAL », quelle que soit la clé.
+  // « TOTAL », quelle que soit la clé. Un total écrit en dernière ligne
+  // reste en pied : un tri ne le mêle pas aux lignes qu'il résume.
   const hasTotal = d.rows.length && (d.total_epingle === true
     || teteDeLigne(d.rows[0][0]).startsWith('TOTAL'));
+  const fin = d.rows[d.rows.length - 1];
+  const enPied = !hasTotal && triable && /^total(?!\p{L})/iu.test(teteDeLigne(fin[0]).replace(/<[^>]*>/g, '').trim());
   const pinned = hasTotal ? [d.rows[0]] : [];
-  let body = hasTotal ? d.rows.slice(1) : d.rows;
-  // `page_size: 0` = tout sur une page. Certains tableaux se lisent d'un
-  // bout à l'autre : pas de pagination.
-  const taille = d.page_size === 0 ? Infinity : (d.page_size || TABLE_PAGE_SIZE);
+  const pied = enPied ? [fin] : [];
+  let body = d.rows.slice(pinned.length, d.rows.length - pied.length);
+  if (triable && st.tri) body = trierLesLignes(body, st.tri, nombres[st.tri.col]);
   let chip = '';
   if (st.filter) {
     // La colonne se trouve par son texte, la ligne par le début du sien (texteLu).
@@ -2085,39 +2865,87 @@ function drawTable(key) {
     chip = `<div class="filter-chip">filtré : <strong>${texteHtml(st.filter.value)}</strong>
             <button class="chip-x" title="retirer le filtre">✕</button></div>`;
   }
+  // `page_size: 0` = tout sur une page : certains tableaux se lisent d'un
+  // bout à l'autre. Déployé, ou long d'un seul tenant, il défile dans son cadre.
+  const pas = d.page_size === 0 || (!d.page_size && body.length <= TABLE_D_UN_COUP) ? Infinity : (d.page_size || TABLE_PAGE_SIZE);
+  const taille = st.tout ? Infinity : pas;
   const pages = Math.max(1, Math.ceil(body.length / taille));
   st.page = Math.min(st.page, pages - 1);
+  const nombre = body.filter((r) => !(r && r.groupe)).length;
   el.innerHTML = chip
-    + `<div class="table-scroll tableau-carte${d.columns.length > 8 ? ' serre' : ''}"><table><thead><tr>${head}</tr></thead><tbody></tbody></table></div>`
-    + (pages > 1
-      ? `<div class="pager"><button class="ghost pg-prev">‹ préc.</button>
-         <span class="pg-info"></span>
-         <button class="ghost pg-next">suiv. ›</button></div>`
+    + `<div class="table-scroll tableau-carte${d.columns.length > 8 ? ' serre' : ''}${Math.min(taille, body.length) > 26 ? ' haut' : ''}"${
+      ''}><table><thead><tr>${head}</tr></thead><tbody></tbody></table></div>`
+    + (pages > 1 || st.tout
+      ? `<div class="pager"><button type="button" class="pg-tout">${st.tout ? 'Réduire' : 'Tout afficher'}</button>
+         <span class="pg-info"></span>${pages > 1 ? `<button type="button" class="pg-prev" aria-label="Lignes précédentes"></button>
+         <button type="button" class="pg-next" aria-label="Lignes suivantes"></button>` : ''}</div>`
       : '');
   const tbody = el.querySelector('tbody');
   const info = el.querySelector('.pg-info');
+  const cadre = el.querySelector('.table-scroll');
   const draw = () => {
     const slice = body.slice(st.page * taille, (st.page + 1) * taille);
     // Une ligne peut être un SÉPARATEUR de groupe ({groupe: "son texte"}, ou
     // {groupe: {html: "…"}}) et non un tableau de cellules : un tableau
     // porte ainsi les mêmes en-têtes de catégorie que la frise.
     const ligne = (r, classe) => (r && r.groupe
-      ? `<tr class="grp"><td colspan="${d.columns.length}">${texteOuHtml(r.groupe)}</td></tr>`
-      : `<tr${classe ? ` class="${classe}"` : ''}>${r.map((v, i) => `<td${num(i)}>${cellHtml(v)}</td>`).join('')}</tr>`);
+      ? `<tr class="grp"><td colspan="${d.columns.length}"><div>${texteOuHtml(r.groupe)}</div></td></tr>`
+      : `<tr${classe ? ` class="${classe}"` : ''}>${r.map((v, i) => `<td${num(i)}>${
+        noms[i] && Number.isInteger(v) ? String(v) : cellHtml(v)}</td>`).join('')}</tr>`);
     tbody.innerHTML = pinned.map((r) => ligne(r, 'ligne-total')).join('')
-      + slice.map((r) => ligne(r)).join('');
-    if (info) info.textContent = `page ${st.page + 1}/${pages} — ${body.length.toLocaleString('fr-FR')} lignes`;
-    el.querySelector('.table-scroll').scrollTop = 0;
+      + slice.map((r) => ligne(r)).join('') + pied.map((r) => ligne(r, 'ligne-total')).join('');
+    if (info) {
+      const n = (x) => x.toLocaleString('fr-FR');
+      info.textContent = pages > 1 ? `${n(st.page * taille + 1)}–${n(Math.min(body.length, (st.page + 1) * taille))} sur ${n(body.length)}`
+        : `${n(nombre)} lignes`;
+    }
+    cadre.scrollTop = 0;
+    suivreLeBord(cadre);
   };
+  el.querySelectorAll('[data-tri]').forEach((b) => b.addEventListener('click', () => {
+    const col = Number(b.dataset.tri);
+    const premier = nombres[col] ? -1 : 1;
+    const avant = st.tri && st.tri.col === col ? st.tri.sens : 0;
+    st.tri = !avant ? { col, sens: premier } : (avant === premier ? { col, sens: -premier } : null);
+    st.page = 0;
+    drawTable(key);
+    // Redessiné, le tableau rend la main au titre qu'on vient de choisir.
+    const la = st.el.querySelector(`[data-tri="${col}"]`);
+    if (la && typeof la.focus === 'function') la.focus({ preventScroll: true });
+  }));
+  el.querySelector('.pg-tout')?.addEventListener('click', () => { st.tout = !st.tout; st.page = 0; drawTable(key); });
   el.querySelector('.pg-prev')?.addEventListener('click', () => { st.page = (st.page - 1 + pages) % pages; draw(); });
   el.querySelector('.pg-next')?.addEventListener('click', () => { st.page = (st.page + 1) % pages; draw(); });
   el.querySelector('.chip-x')?.addEventListener('click', () => { st.filter = null; st.page = 0; drawTable(key); });
   draw();
+  // Dans une vue, ses colonnes entières se lisent avec la phrase de la carte (renderOnglets).
+  if (el.classList && el.classList.contains('rm-vue-corps')) COLONNES.set(el, st.colonnes);
+  else poserLaPhrase(el, null, st.colonnes);
   // Un filtre posé ou retiré réécrit tout le tableau : la mention d'une
   // table qui ne suit pas la période revient avec lui, comme celle des mois
   // qui manquent à une table qui la suit.
   periodeNoterHors(el);
   periodeNoterCouverture(el, st.couverture);
+}
+
+/* Un tableau plus large que sa carte défile de côté : son bord droit
+   s'estompe tant qu'il reste des colonnes à voir (style.css, `.deborde`), et
+   sur un téléphone ses titres tiennent sur trois lignes (`.ample`). */
+function suivreLeBord(cadre) {
+  if (!cadre || typeof cadre.scrollWidth !== 'number' || !cadre.classList) return;
+  const voir = () => cadre.classList.toggle('deborde', cadre.scrollWidth - cadre.clientWidth - cadre.scrollLeft > 4);
+  const mesurer = () => {
+    cadre._large = cadre.clientWidth;
+    cadre.classList.remove('ample');
+    cadre.classList.toggle('ample', cadre.scrollWidth - cadre.clientWidth > 4);
+    voir();
+  };
+  cadre.onscroll = voir;
+  mesurer();
+  if (typeof ResizeObserver === 'function' && !cadre._suivi) {
+    cadre._suivi = new ResizeObserver(() => requestAnimationFrame(() => (cadre.clientWidth === cadre._large ? voir() : mesurer())));
+    cadre._suivi.observe(cadre);
+  }
 }
 
 function toggleTableFilter(key, col, value) {
@@ -2131,8 +2959,23 @@ function toggleTableFilter(key, col, value) {
 
 /* L'anneau : `labels`, `values`, `colors` (une couleur ou un nom de jeton
    par part, sinon les séries), `unit` ; `click` + `keys` filtrent un
-   tableau de l'onglet. Sa légende passe dessous sous LARGEUR_LEGENDE_DESSOUS. */
-const LARGEUR_LEGENDE_DESSOUS = 420;
+   tableau de l'onglet. Sa légende s'écrit en HTML à côté de lui, ou dessous
+   dans une carte étroite (style.css, `.anneau`) : le nom entier, la valeur,
+   la part. Un libellé qui les porte déjà (« Entretien — 140 j · 20 % ») se coupe
+   à son tiret. Au-delà de huit parts, un gris : une couleur ne sert pas
+   deux fois. */
+function legendeDeLAnneau(D, valeurs, couleurs) {
+  const total = valeurs.reduce((s, v) => s + (Number(v) || 0), 0);
+  const unite = String(D.unit || '').trim();
+  const signe = uniteDecoupee(unite)[0];
+  return valeurs.map((v, i) => {
+    const brut = String((Array.isArray(D.labels) ? D.labels[i] : '') ?? '');
+    const m = /^(\S.*?)\s+[—–]\s+(.*\d.*)$/.exec(brut);
+    const dit = m ? m[2] : `${fmt(Number(v))}${SIGNE_D_UNITE.test(signe) ? ` ${signe}` : ''}${
+      unite === '%' || !total ? '' : ` · ${Math.round((100 * (Number(v) || 0)) / total)} %`}`;
+    return { nom: m ? m[1] : brut, dit, couleur: couleurs[i] };
+  });
+}
 
 function renderPie(el, d, key, big = false) {
   d = periodeDecouper(d);
@@ -2144,18 +2987,16 @@ function renderPie(el, d, key, big = false) {
     el.innerHTML = `<div class="rendu-vide">${escHtml(D.vide_txt || 'Aucune donnée à tracer.')}</div>`;
     return;
   }
-  el.innerHTML = '<div class="chart-wrap"><canvas></canvas></div>';
+  const J = jetons();
+  const couleurs = valeurs.map((_v, i) => (Array.isArray(D.colors) && D.colors.length
+    ? couleurJeton(D.colors[i % D.colors.length], serie(i)) : (i < 8 ? serie(i) : alpha(J.muted, Math.max(0.25, 0.6 - 0.12 * (i - 8))))));
+  el.innerHTML = `<div class="anneau${big ? ' grand' : ''}"><div class="chart-wrap"><canvas></canvas></div><ul class="anneau-legende">${
+    legendeDeLAnneau(D, valeurs, couleurs).map((x) => `<li><i style="--c:${escHtml(x.couleur)}"></i><span>${escHtml(phraseDite(x.nom))}</span><b>${
+      escHtml(phraseDite(x.dit))}</b></li>`).join('')}</ul></div>`;
   periodeNoterCouverture(el, periodeCouverture(d));
   const ctx = el.querySelector('canvas');
-  const J = jetons();
   const police = policeDesGraphes();
   const fs = (n) => ({ size: n, ...(police ? { family: police } : {}) });
-  /* Une carte étroite (un téléphone) : la légende passe sous l'anneau —
-     à sa droite, elle coupait ses libellés et réduisait l'anneau à un tiers
-     de la carte. */
-  const etroite = typeof el.clientWidth === 'number' && el.clientWidth > 0 && el.clientWidth < LARGEUR_LEGENDE_DESSOUS;
-  const couleurs = valeurs.map((_v, i) => (Array.isArray(D.colors) && D.colors.length
-    ? couleurJeton(D.colors[i % D.colors.length], serie(i)) : serie(i)));
   charts[key] = new Chart(ctx, {
     type: 'doughnut',
     data: {
@@ -2167,10 +3008,9 @@ function renderPie(el, d, key, big = false) {
       }],
     },
     options: {
-      responsive: true, maintainAspectRatio: false, animation: false, cutout: '62%',
+      responsive: true, maintainAspectRatio: false, animation: false, cutout: '66%', locale: 'fr-FR',
       plugins: {
-        legend: { position: etroite && !big ? 'bottom' : 'right', labels: { color: J.texte, usePointStyle: true,
-          pointStyle: 'rectRounded', boxWidth: 10, boxHeight: 10, font: fs(big ? 17 : 14), padding: 13 } },
+        legend: { display: false },
         // La part est l'information d'un camembert : on la donne toujours,
         // sauf quand les valeurs SONT déjà des pourcentages.
         tooltip: {
@@ -2590,10 +3430,13 @@ function periodeChanger(p) {
     if (el.isConnected === false) { PERIODE_ABONNES.delete(el); continue; }
     try { rendre(); } catch (e) { console.warn('période :', e); }
   }
+  const board = $('#board');
+  if (board) periodeNoterLesCartes(board);
 }
 
 /* Une charge MENSUELLE réduite aux mois de la période : `labels`, `mois`,
-   `infobulles`, `values` (un camembert), `rows` (un tableau dont `mois`
+   `infobulles`, `values` (un camembert), `tete` (le chiffre d'un
+   graphique, un nombre par point), `rows` (un tableau dont `mois`
    suit les lignes — une ligne sans mois reste), les `values`, `etats` et
    `infobulles` des séries, les `valeurs` d'un tableau mensuel, et `prevus`
    (les mois sans réel, lus dans une prévision) bornés. Une autre charge
@@ -2616,6 +3459,10 @@ function periodeDecouper(d, b) {
   const out = { ...d };
   for (const cle of ['labels', 'mois', 'infobulles', 'values', 'rows']) {
     if (Array.isArray(d[cle])) out[cle] = pick(d[cle]);
+  }
+  if (d.tete && typeof d.tete === 'object') {
+    out.tete = { ...d.tete };
+    for (const cle of ['valeurs', 'contre']) if (Array.isArray(d.tete[cle])) out.tete[cle] = pick(d.tete[cle]);
   }
   if (Array.isArray(d.series)) {
     out.series = d.series.map((s) => {
@@ -3409,18 +4256,34 @@ const HORS_PERIODE = new Map();
 function chiffreDate(el) {
   const carte = typeof el.closest === 'function' ? el.closest('.card.scalar, .card.jauge') : null;
   if (!carte || typeof carte.querySelector !== 'function') return false;
-  return ['.chiffre-date', '.ck-label'].some((sel) => {
+  return ['.chiffre-date', '.ck-label', '.ck-plus .subtitle'].some((sel) => {
     const t = (carte.querySelector(sel) || {}).textContent || '';
     return DATE_DITE.test(t) || DUREE_DITE.test(t);
   });
 }
 
+// La page montre-t-elle la période sur laquelle elle s'ouvre ? « L'exercice » et « Année en cours » : les mêmes mois.
+function periodeHabituelle() {
+  const [a, b] = [periodeBornes(), periodeBornes({ preset: periodeCalendrier().defaut })];
+  return a.debut === b.debut && a.fin === b.fin;
+}
+
+/* Un tableau, un graphique portent leurs dates : sous la période habituelle
+   de la page, la mention attend avec leur détail. Un chiffre seul ne les
+   porte pas ; et dès que le lecteur choisit une période, elle se lit partout. */
 function periodeNoterHors(el) {
   const texte = HORS_PERIODE.get(el);
   if (!texte || !sousLaPeriode(el) || typeof el.insertAdjacentHTML !== 'function') return;
   if (texte !== HORS_PERIODE_PERIME && chiffreDate(el)) return;
-  if (typeof el.querySelector === 'function' && el.querySelector('.periode-hors')) return;
-  el.insertAdjacentHTML('beforeend', `<div class="periode-hors">${escHtml(texte)}</div>`);
+  const deja = typeof el.querySelector === 'function' ? el.querySelector('.periode-hors') : null;
+  if (deja) (deja.closest('.ck-plus[data-seul]') || deja).remove();
+  const carte = carteDe(el);
+  const dite = `<div class="periode-hors">${escHtml(texte)}</div>`;
+  const discret = carte && texte !== HORS_PERIODE_PERIME && !['scalar', 'jauge'].some((c) => carte.classList.contains(c))
+    && periodeHabituelle();
+  const plus = discret ? plusOuvrable(el) : null;
+  if (plus) plus.insertAdjacentHTML('beforeend', dite);
+  else el.insertAdjacentHTML('beforeend', discret ? detailEtSourceHtml(dite).replace('"ck-plus"', '"ck-plus" data-seul') : dite);
 }
 
 function periodeNoterLesCartes(board) {
@@ -3703,9 +4566,9 @@ function allerAuKpi(cle) {
 
    Un clic sur un chiffre ouvre, à droite de la page, tout ce qu'on en sait :
    ce qu'il vaut, comment on le calcule, les règles qui en parlent, d'où il
-   vient ; le reste se déplie sous « Tout le détail ». La page reste là, sans
-   voile : un clic sur un autre chiffre le remplace, un clic à côté, la croix
-   ou Échap le ferme. Sur un téléphone, il prend tout l'écran.
+   vient ; le reste se déplie sous « Tout le détail ». La page reste là, un
+   ton plus sombre : un clic sur un autre chiffre le remplace, un clic à côté,
+   la croix ou Échap le ferme. Sur un téléphone, il prend tout l'écran.
 
    Une règle ou un formulaire s'ouvre dans le même panneau (`#kpi-vue`), à la
    place du chiffre, qui attend dessous ; « ← » y revient. Un texte commencé
@@ -3741,15 +4604,13 @@ function construireFenetreKpi() {
   ov.setAttribute('aria-labelledby', 'kpi-titre');
   ov.innerHTML = `
     <header class="pk-tete">
-      <span id="kpi-ici" hidden></span>
-      <button type="button" class="pk-lien" id="kpi-onglet" hidden></button>
+      <h2 id="kpi-titre"></h2>
       <button type="button" class="pk-lien" id="kpi-retour" hidden></button>
       <button type="button" class="x" id="kpi-close" title="Fermer (Échap)" aria-label="Fermer">${CROIX_KPI}</button>
     </header>
     <p class="lecteur-seul" id="kpi-annonce" role="status" aria-live="polite"></p>
     <div class="pk-corps" id="kpi-corps">
       <div class="pk-chiffre">
-        <h2 id="kpi-titre"></h2>
         <p class="pk-doux" id="kpi-auteur" hidden></p>
         <div class="pk-valeur"><div class="d-num" id="kpi-num"></div>
           <button type="button" class="btn" id="kpi-copier">Copier</button></div>
@@ -3769,8 +4630,9 @@ function construireFenetreKpi() {
       <section class="d-block" id="kpi-pied" hidden></section>
       <section class="d-block" id="bloc-reference" hidden></section>
       <section class="d-block" id="bloc-regles" hidden></section>
-      <section class="d-block" id="bloc-source" hidden></section>
-      <details class="d-block" id="kpi-details">
+      <div class="pk-suites">
+      <section id="bloc-source" hidden></section>
+      <details id="kpi-details">
         <summary><span>Tout le détail</span><small id="kpi-details-dit"></small>${CHEVRON_KPI}</summary>
         <div id="bloc-lecture" hidden></div>
         <div id="bloc-hist" hidden></div>
@@ -3785,6 +4647,8 @@ function construireFenetreKpi() {
         </div>
         <p class="chart-note" id="kpi-def-cap"></p>
       </details>
+      <button type="button" class="pk-suite" id="kpi-onglet" hidden></button>
+      </div>
     </div>
     <footer class="pk-pied" id="kpi-actions">
       <button type="button" class="btn" id="kpi-epingler" hidden>Ajouter à Mon espace</button>
@@ -3890,8 +4754,7 @@ function montrerVueKpi(html, pied) {
   if (!P || !vue) return null;
   $('#kpi-corps').hidden = true;
   $('#kpi-actions').hidden = true;
-  $('#kpi-ici').hidden = true;
-  $('#kpi-onglet').hidden = true;
+  $('#kpi-titre').hidden = true;
   periodeDesabonner(vue);
   vue.innerHTML = html;
   vue.hidden = false;
@@ -3914,6 +4777,7 @@ function revenirAuChiffre(vers) {
   poserPartieKpi('kpi-vue', '');
   poserPartieKpi('kpi-vue-pied', '');
   $('#kpi-retour').hidden = true;
+  $('#kpi-titre').hidden = false;
   $('#kpi-corps').hidden = false;
   $('#kpi-actions').hidden = false;
   if (_panneauKpi) poserOngletKpi(_panneauKpi);
@@ -3923,16 +4787,14 @@ function revenirAuChiffre(vers) {
   if (vers !== false) focaliser(vers || $('#kpi-titre'));
 }
 
-// L'onglet du chiffre, en tête du panneau : un lien vers sa page ; quand on y est, son nom seul.
+// La page du chiffre, au bas du panneau : une ligne qui y mène, sauf quand on y est.
 function poserOngletKpi(P) {
   const { cle, k } = P;
   const T = k.tab ? ((META && META.tabs) || []).find((t) => t && t.key === k.tab) : null;
   const surPlace = !!k.tab && currentTab === k.tab && (!k.subtab || !currentSubtab || currentSubtab === k.subtab);
   const nom = T ? String(T.label || '') : '';
-  const ici = $('#kpi-ici');
-  if (ici) { ici.textContent = surPlace ? nom : ''; ici.hidden = !ici.textContent; }
   const onglet = $('#kpi-onglet');
-  onglet.textContent = nom ? `Voir dans « ${nom} »` : 'Voir dans son onglet';
+  onglet.innerHTML = `<span>${nom ? `Voir dans « ${escHtml(nom)} »` : 'Voir dans son onglet'}</span>${CHEVRON_KPI}`;
   // Sans onglet — un KPI en SQL —, pas de page où l'ouvrir : pas de lien.
   onglet.hidden = !k.tab || surPlace;
   onglet.onclick = () => { fermerFenetreKpi(false); allerAuKpi(cle); };
@@ -4043,8 +4905,8 @@ async function ouvrirKpi(cle, opts) {
     if ($('#kpi-details')) $('#kpi-details').open = false;
     if ($('#kpi-corps')) $('#kpi-corps').scrollTop = 0;
   }
-  const P = Object.assign(_panneauKpi, { k, calc: null, code: '', periode: '', echec: '', courbe: false, note: '' });
-  $('#kpi-titre').textContent = sql ? titreSql(k) : k.title;
+  const P = Object.assign(_panneauKpi, { k, calc: null, code: '', periode: '', echec: '', courbe: false, note: '', source: '' });
+  poserTitreDecoupe($('#kpi-titre'), sql ? titreSql(k) : k.title);
   if (META.demo === true) $('#kpi-titre').insertAdjacentHTML('beforeend', ' ' + badgeExemple());
   // Les marques, sans l'explication de « suit la période » : « Comment on le calcule »
   // la dit (comprendrePeriodeSql) — pas le titre, lu en entier.
@@ -4218,9 +5080,13 @@ async function ouvrirKpi(cle, opts) {
   // en-tête et son tableau jumeau la lisent aussi.
   const vue = sql ? chargeSql(k.type, d) : periodeDecouper(d);
   if (ov.classList) ov.classList.toggle('large', kpiEnLarge(k, vue));
-  // Un KPI en SQL servi pendant un calcul : de quand date sa valeur (texte).
-  $('#kpi-periode').textContent = [P.periode ? `Période : ${P.periode}` : '',
-    (sql && ageSql(calc)) || (d && d.subtitle) || ''].filter(Boolean).join(' · ');
+  // Un KPI en SQL servi pendant un calcul : de quand date sa valeur (texte). La source que la phrase nomme a sa
+  // ligne plus bas ; ses propres dates disent la période mieux que la barre.
+  const morceaux = String((d && d.subtitle) || '').split(/\s+·\s+/).map((x) => x.trim()).filter(Boolean);
+  P.source = morceaux.filter((x) => SOURCE_DITE.test(x)).map((x) => x.replace(SOURCE_DITE, '')).join(' · ');
+  const phrase = (sql && ageSql(calc)) || morceaux.filter((x) => !SOURCE_DITE.test(x)).join(' · ');
+  $('#kpi-periode').textContent = majuscule([P.periode && !PERIODE_DITE.test(phrase) ? `Période : ${P.periode}` : '',
+    phraseDite(phrase)].filter(Boolean).join(' · '));
   // Un chiffre SEUL monte dans l'en-tête : le corps n'aurait que lui à
   // répéter — il s'efface, ses valeurs passées prennent la place. Un type
   // qui se déclare `depliee: 'rendu'` (un compte, une cascade) porte sa
@@ -4233,22 +5099,27 @@ async function ouvrirKpi(cle, opts) {
   // reste inerte, et chargerMagasin ne pose ni bascule ni tableau jumeau.
   const sansDonnees = !scalaire && chargeSansDonnees(k, vue);
   if (scalaire) {
-    if (vue.delta_pct !== null && vue.delta_pct !== undefined && $('#kpi-variation')) {
-      $('#kpi-variation').innerHTML = evolutionHtml(vue);
-    }
-    $('#kpi-num').innerHTML = `<b>${fmtHtml(vue.value)}<span class="unit"> ${texteHtml(vue.unit || '')}</span></b>`;
+    if ($('#kpi-variation')) $('#kpi-variation').innerHTML = changementHtml(vue);
+    const [unite, mots] = uniteDecoupee(vue.unit);
+    $('#kpi-num').innerHTML = `<b>${fmtHtml(vue.value)}<span class="unit"> ${texteHtml(unite)}</span></b>${
+      mots ? ` <p class="chiffre-unite">${phraseHtml(mots)}</p>` : ''}`;
     $('#bloc-detail').hidden = true;
     // Une tuile montre sa courbe sans légende : le panneau la reprend en grand, avec la note qui la dit.
     const courbe = Array.isArray(vue.serie) && typeof etincelle === 'function'
-      ? etincelle(vue.serie, { objectif: vue.objectif, etat: vue.etat, largeur: 404, hauteur: 76 }) : '';
+      ? etincelle(vue.serie, { objectif: vue.objectif, etat: vue.etat, largeur: 464, hauteur: 88 }) : '';
     P.courbe = !!courbe;
-    P.note = vue.note ? `<p class="chart-note">${texteHtml(majuscule(String(vue.note)))}</p>` : '';
+    P.note = vue.note ? `<p class="chart-note">${phraseHtml(majuscule(String(vue.note)))}</p>` : '';
     if (courbe || P.note) poserPartieKpi('bloc-courbe', courbe + P.note);
   } else {
     // `kpi_${cle}` et non `cle` : sans préfixe, le graphique du panneau
     // écraserait celui de la carte du même KPI restée à côté. La charge
     // canonique (`base`) : rendreKpi y choisit lui-même la période.
     rendreKpi(k, body, suit ? base : d, `kpi_${cle}`);
+    /* Un rendu d'instance qui s'ouvre sur son chiffre (`.chiffre-tete`) : il monte en tête, comme celui d'un
+       chiffre seul ; la bascule et le dessin le suivent. */
+    const sien = k.type !== 'onglets' && body.querySelector('.chiffre-tete');
+    if (sien) Array.from(sien.parentNode.children).filter((x) => ['chiffre-tete', 'chiffre-unite', 'chiffre-sous']
+      .some((c) => x.classList.contains(c))).forEach((x) => $('#kpi-num').appendChild(x));
   }
   /* rendreKpi vient d'abonner son propre redessin : le panneau reprend
      l'abonnement — il se ROUVRE sur la nouvelle période, son en-tête,
@@ -4270,8 +5141,10 @@ async function ouvrirKpi(cle, opts) {
   // Ce que « Copier » emporte est ce que le PANNEAU montre : son chiffre —
   // en tête, ou dans son rendu pour un type rendu en entier —, sa période et
   // la date de son calcul, jamais ceux de la carte de la grille.
-  const texteDuRendu = (sel) => body.querySelector(sel)?.textContent.trim() || '';
-  const chiffre = scalaire ? fmt(d.value) + (d.unit ? ' ' + d.unit : '') : texteDuRendu('.big');
+  const texteDuRendu = (sel) => [body, $('#kpi-num')].map((x) => (typeof x.querySelector === 'function' ? x.querySelector(sel) : null))
+    .find(Boolean)?.textContent.trim() || '';
+  const chiffre = scalaire ? fmt(d.value) + (d.unit ? ' ' + d.unit : '')
+    : [texteDuRendu('.big'), texteDuRendu('.big') && texteDuRendu('.chiffre-unite')].filter(Boolean).join(' ');
   if (copier) copier.hidden = !chiffre;
   if (copier && chiffre && !sansDonnees) {
     copier.onclick = () => copierChiffre(cle, copier, {
@@ -4300,6 +5173,24 @@ function poserHorsPeriode(k, d) {
     : 'La période choisie en haut ne change pas ce chiffre.';
 }
 
+/* Un long texte se lit par ses premières phrases, et le reste se déplie :
+   quinze lignes repousseraient les règles hors de l'écran. Rien ne se coupe
+   dans une phrase ni dans un passage en gras, ni pour cacher une ligne. */
+const DEBUT_DU_TEXTE = 280;
+const TEXTE_COURT = 400;
+const FIN_DE_PHRASE = /(?<=[.!?…](?:\s?[»)])?)\s+(?=[\p{Lu}«(<*`])/u;
+const passageOuvert = (t) => /<(strong|em|b|i)>(?![^]*<\/\1>)/.test(t) || (t.match(/\*\*|`/g) || []).length % 2 === 1;
+function couperTexte(texte) {
+  if (texte.length <= TEXTE_COURT) return [texte, ''];
+  const phrases = texte.split(FIN_DE_PHRASE);
+  let debut = phrases.shift();
+  while (phrases.length && (debut.length + phrases[0].length < DEBUT_DU_TEXTE || passageOuvert(debut))) {
+    debut += ` ${phrases.shift()}`;
+  }
+  const suite = phrases.join(' ');
+  return suite.length < TEXTE_COURT - DEBUT_DU_TEXTE ? [texte, ''] : [debut, suite];
+}
+
 /* « Comment on le calcule » : l'explication rédigée du module s'il en a une
    (`/api/explication/<clé>`), puis sa description. D'un KPI en SQL, sa
    description, ce qu'il vaut et la période qu'il montre. Une explication qui
@@ -4308,23 +5199,25 @@ function poserHorsPeriode(k, d) {
 async function poserCalculKpi(cle, k, seq) {
   const P = _panneauKpi;
   const sql = estKpiSql(k);
-  const description = sql ? escHtml(texteKpi(k.description)) : texteEnrichi(texteKpi(k.description));
+  const description = [texteKpi(k.description), sql ? phraseHtml : texteEnrichi];
   const doux = sql ? [etatSql(k).dit, periodeDeclaree(k) === 'serveur' ? comprendrePeriodeSql(periodeBornes()) : '']
     .filter(Boolean).join(' ') : '';
   const poser = (exp) => {
     const E = exp && typeof exp === 'object' ? exp : {};
-    const dits = [escHtml(texteKpi(E.theorie)), description].filter(Boolean).map((x) => `<p>${x}</p>`);
+    const dits = [[texteKpi(E.theorie), phraseHtml], description].filter(([t]) => t.trim());
+    const paragraphe = ([t, dire]) => `<p>${dire(t)}</p>`;
     const rien = E.echec ? '' : E.attente ? '<p class="loading">chargement…</p>'
       : '<p class="pk-doux">Personne ne l’a encore écrit. Le code du calcul est dans « Tout le détail ».</p>';
-    // Deux textes qui font ensemble plus d'une douzaine de lignes : le second se déplie, les règles restent en vue.
-    const long = dits.length > 1 && dits.join('').length > 700;
+    const enTout = dits.reduce((n, [t]) => n + t.length, 0);
+    const [debut, suite] = enTout > TEXTE_COURT ? couperTexte(dits[0][0]) : ['', ''];
+    const plies = debut ? [[suite, dits[0][1]], ...dits.slice(1)].filter(([t]) => t) : [];
     poserPartieKpi('kpi-pied', titreKpi('Comment on le calcule')
-      + (long ? `${dits[0]}<details class="pk-autres"><summary>Lire la suite</summary>${dits[1]}</details>`
-        : dits.join('') || rien)
+      + (plies.length ? `${paragraphe([debut, dits[0][1]])}<details class="pk-autres"><summary>Lire la suite</summary>${
+        plies.map(paragraphe).join('')}</details>` : dits.map(paragraphe).join('') || rien)
       + (E.echec ? `<p class="pk-doux">L’explication n’a pas pu être lue. ${escHtml(E.echec)}</p>` : '')
       + (doux ? `<p class="pk-doux">${escHtml(doux)}</p>` : ''));
     poserPartieKpi('bloc-lecture', texteKpi(E.interpretation) ? titreKpi('Ce que disent les chiffres')
-      + `<p>${escHtml(E.interpretation)}</p>${E.date ? `<p class="chart-note">Écrit le ${escHtml(dateCompte(E.date))}.</p>`
+      + `<p>${phraseHtml(E.interpretation)}</p>${E.date ? `<p class="chart-note">Écrit le ${escHtml(dateCompte(E.date))}.</p>`
         : ''}` : '');
   };
   poser({ attente: k.explique === true });
@@ -4341,21 +5234,24 @@ async function poserCalculKpi(cle, k, seq) {
 }
 
 /* « D'où ça vient » : les tables que lit le chiffre, par le nom que
-   l'entreprise leur a donné dans « Données », et la date de son calcul. Une
-   table sans nom ne se cite pas ici : son nom technique est dans « Code du
-   calcul ». */
+   l'entreprise leur a donné dans « Données » — à défaut, la source que nomme
+   sa phrase —, et la date de son calcul. Une table sans nom ne se cite pas
+   ici : son nom technique est dans « Code du calcul ». */
+const SOURCE_DITE = /^sources?\s*:\s*/i;
+const PERIODE_DITE = new RegExp(`(?:\\d|(?:^|[^\\p{L}])(?:${MOIS_COURTS.map((m) => m.replace('.', '\\.')).join('|')}))\\s*→`, 'u');
 function poserSourceKpi() {
   const P = _panneauKpi;
   if (!P) return;
   const noms = [...new Set(P.tables.map((t) => texteKpi(t.nom)).filter(Boolean))];
-  const quand = P.calc && P.calc.computed_at ? `Calculé ${quandDit(texteKpi(P.calc.computed_at))}` : '';
+  const quand = P.calc && P.calc.computed_at ? quandDit(texteKpi(P.calc.computed_at)) : '';
   const code = P.code ? `${majuscule(P.code.replace(/^ · /, ''))}.` : '';
-  const bloc = poserPartieKpi('bloc-source', `${titreKpi('D’où ça vient')}
-    <div class="pk-source"><div>
-        ${noms.length ? `<p>${escHtml(noms.join(', '))}</p>` : ''}
-        ${quand ? `<p class="pk-doux">${escHtml(quand)}</p>` : ''}
-        ${code ? `<p class="pk-doux">${escHtml(code)}</p>` : ''}</div>
-      <button type="button" class="pk-lien" data-kpi="recalculer">Recalculer</button></div>
+  const ligne = (nom, html) => `<div><dt>${nom}</dt> <dd>${html}</dd></div>`;
+  const bloc = poserPartieKpi('bloc-source', `<h3 class="lecteur-seul">D’où ça vient</h3><dl class="pk-fiches">${
+    noms.length || P.source ? ligne(noms.length > 1 ? 'Sources' : 'Source',
+      `<span>${escHtml(espacesLiees(majuscule(noms.join(', ') || texteKpi(P.source))))}</span>`) : ''}${
+    ligne(quand ? 'Calculé' : 'Calcul', `${quand ? `<span>${escHtml(quand)}</span>` : ''}
+      <button type="button" class="pk-lien" data-kpi="recalculer">Recalculer</button>${
+  code ? `<small>${escHtml(code)}</small>` : ''}`)}</dl>
     <p class="form-msg" role="status" aria-live="polite">${escHtml(P.echec)}</p>`);
   const b = bloc && bloc.querySelector('[data-kpi="recalculer"]');
   if (b) b.onclick = () => recalculerKpi(b);
@@ -5070,6 +5966,7 @@ function masquerCarte(body) {
   const card = body.closest('.card');
   if (!card) return;
   card.style.display = 'none';
+  alignerLesChiffres(card.parentNode);
   let head = card.previousElementSibling;
   while (head && !head.classList.contains('section-head')) head = head.previousElementSibling;
   if (!head) return;
@@ -5086,6 +5983,7 @@ function afficherCarte(body) {
   const card = body.closest('.card');
   if (!card || card.style.display !== 'none') return;
   card.style.display = '';
+  alignerLesChiffres(card.parentNode);
   let head = card.previousElementSibling;
   while (head && !head.classList.contains('section-head')) head = head.previousElementSibling;
   if (head) head.style.display = '';
@@ -5112,6 +6010,9 @@ function renderPar(type, el, d, key, grand = false) {
   else if (type === 'onglets') renderOnglets(el, d, key, grand);
   else if (type === 'fraicheur_cache') renderFraicheurCache(el, d, key);
   else renderChart(el, d, type === 'bar' ? 'bar' : 'line', key, grand);
+  // La phrase d'une vue se lit avec celle de sa carte (renderOnglets).
+  if (!carte && !['scalar', 'onglets', 'fraicheur_cache'].includes(type) && d && typeof d === 'object'
+      && !(el.classList && el.classList.contains('rm-vue-corps'))) poserLaPhrase(el, [d.subtitle]);
 }
 
 /* Plusieurs vues d'UNE MÊME donnée dans une seule carte.
@@ -5143,6 +6044,12 @@ function renderOnglets(el, d, key, grand = false) {
   });
   const rendreVue = (o) => {
     const cle = `${key}_${o.v.cle}`;
+    // Le panneau dit en tête la phrase de la carte : une vue qui a la même ne la répète pas.
+    const sansRedite = (x) => (x && x.subtitle && x.subtitle === d.subtitle && typeof el.closest === 'function' && el.closest('#kpi-overlay')
+      ? { ...x, subtitle: '' } : x);
+    // Un rendu de l'instance pose lui-même sa phrase ; celle d'un tableau ou d'un graphique rejoint celle de la carte.
+    const phrase = (x) => (CARD_RENDERERS[o.v.type] || o.v.type === 'scalar' || !x ? '' : x.subtitle);
+    o.phrase = phrase(o.v.data);
     if (suit(o.v) && o.v.data.periode === 'serveur') {
       // Une vue périodique porte ses variantes : celle de la période — une
       // vue ne se demande pas à la route, qui sert la carte entière. Sans
@@ -5162,10 +6069,21 @@ function renderOnglets(el, d, key, grand = false) {
       if (v.hidden) { o.c.innerHTML = '<div class="periode-vide">Rien sur cette période.</div>'; return; }
       const charge = { ...v };
       delete charge.variantes;
-      renderPar(o.v.type, o.c, charge, cle, grand);
+      o.phrase = phrase(charge);
+      renderPar(o.v.type, o.c, sansRedite(charge), cle, grand);
       return;
     }
-    renderPar(o.v.type, o.c, o.v.data, cle, grand);
+    renderPar(o.v.type, o.c, sansRedite(o.v.data), cle, grand);
+  };
+  /* Une vue a son « Détail et source » : la phrase de la carte l'y rejoint,
+     un seul s'écrit sous elle. */
+  const phraser = (o) => {
+    const sien = plusDe(o.c);
+    poserLaPhrase(el, sien ? [] : [o.phrase, d.subtitle], sien ? [] : COLONNES.get(o.c) || []);
+    if (sien && typeof d.subtitle === 'string' && d.subtitle.trim() && !texteLu(sien.textContent).includes(texteLu(d.subtitle))) {
+      sien.insertAdjacentHTML('beforeend', `<div class="subtitle">${phraseHtml(d.subtitle)}</div>`);
+    }
+    periodeNoterHors(el);
   };
   const activer = (cle) => {
     if (el.dataset) el.dataset.vue = cle;
@@ -5177,6 +6095,7 @@ function renderOnglets(el, d, key, grand = false) {
         rendreVue(o);
         o.rendu = true;
       }
+      if (actif) phraser(o);
     }
   };
   if (corps.some((o) => suit(o.v))) {
@@ -5184,7 +6103,7 @@ function renderOnglets(el, d, key, grand = false) {
     periodeAbonner(el, () => {
       for (const o of corps) if (suit(o.v)) o.rendu = false;
       const ouverte = corps.find((o) => !o.c.hidden);
-      if (ouverte) { rendreVue(ouverte); ouverte.rendu = true; }
+      if (ouverte) { rendreVue(ouverte); ouverte.rendu = true; phraser(ouverte); }
     });
   }
   const gardee = el.dataset && corps.find((o) => o.v.cle === el.dataset.vue);
@@ -5368,9 +6287,17 @@ function majBandeauSante() {
    continuer, et il le dit. Un superadmin le lit dès la
    fin de l'essai — c'est lui qui souscrit, dans Administration › Licence — ;
    tout compte, passé `ABONNEMENT_BANDEAU_JOURS` jours sans abonnement. Un
-   prélèvement en échec ne regarde que le superadmin. */
+   prélèvement en échec ne regarde que le superadmin.
+
+   Et la QUESTION d'une licence à la contribution
+   (`contributionDe`) : posée, elle se lit dans ce même bandeau, pour le
+   superadmin seul. « Plus tard » la range dans ce navigateur, sans aucun
+   autre effet : rien ne se choisit, ni ne se prélève. Elle revient à la
+   question suivante ; d'ici là, la page Licence et le relevé la gardent. Le
+   mois de grâce passe devant elle, et ne se range pas. */
 const LICENCE_BANDEAU_JOURS = 7;
 const ABONNEMENT_BANDEAU_JOURS = 7;
+const CONTRIBUTION_PLUS_TARD = 'doctrine.contribution-plus-tard';
 
 // Un jour du serveur (`AAAA-MM-JJ`), dit en français ; un texte illisible tel quel.
 function jourLicence(iso) {
@@ -5386,13 +6313,16 @@ function majBandeauLicence() {
   const jours = typeof L.jours_restants === 'number' ? L.jours_restants : null;
   const aDire = statutLicence(L) === 'expiring' && L.bloque !== true
     && (superadmin || (jours !== null && jours < LICENCE_BANDEAU_JOURS));
-  if (!aDire && majBandeauAbonnement(el, L, superadmin)) return;
+  el.classList.remove('bandeau-contribution', 'bandeau-question');
+  if (!aDire && (majBandeauAbonnement(el, L, superadmin) || majBandeauContribution(el, L, superadmin))) return;
   el.hidden = !aDire;
   if (!aDire) { el.innerHTML = ''; return; }
   const quand = L.dernier_jour ? ` après le ${escHtml(jourLicence(L.dernier_jour))}` : '';
+  const contribution = contributionDe(L);
   const geste = superadmin && typeof rendreAdminLicence === 'function'
-    ? '<button type="button" class="bl-geste">Administration › Licence</button>'
-    : (superadmin ? '' : '<span class="bl-qui">Un superadmin de l’entreprise enregistre la nouvelle clé '
+    ? `<button type="button" class="bl-geste">${!contribution ? 'Administration › Licence'
+      : contribution.etat === 'a_choisir' ? 'Choisir ma contribution' : 'Voir ma contribution'}</button>`
+    : (superadmin ? '' : '<span class="bl-qui">Un superadmin de l’entreprise renouvelle la licence '
       + '(Administration › Licence).</span>');
   el.innerHTML = '<p class="bl-texte"><b>Licence à renouveler</b> : le cockpit, l’accès de Claude et les calculs '
     + `s’arrêtent${quand}.</p>${geste}`;
@@ -5419,18 +6349,55 @@ function majBandeauAbonnement(el, L, superadmin) {
   } else {
     const quand = A.essai_fin ? ` depuis le ${escHtml(jourLicence(A.essai_fin))}` : '';
     const prix = eurosRonds(A.prix);
-    const tarif = prix ? ` — ${escHtml(prix)} HT par utilisateur et par mois` : '';
+    // Sans prix dans la clé, l'abonnement se prépare avec l'éditeur : rien ne se souscrit d'ici.
+    const quoi = prix ? `souscrivez l’abonnement — ${escHtml(prix)} HT par utilisateur et par mois`
+      : 'contactez-nous';
     texte = superadmin
-      ? `<b>Essai gratuit terminé</b>${quand} : pour continuer à utiliser Naolytics, souscrivez l’abonnement${tarif}.`
+      ? `<b>Essai gratuit terminé</b>${quand} : pour continuer à utiliser Naolytics, ${quoi}.`
       : `<b>Essai gratuit terminé</b>${quand}.`;
-    geste = peutOuvrir ? '<button type="button" class="bl-geste">Souscrire l’abonnement</button>'
-      : (superadmin ? '' : '<span class="bl-qui">Un superadmin de l’entreprise souscrit l’abonnement '
-        + '(Administration › Licence).</span>');
+    geste = peutOuvrir ? `<button type="button" class="bl-geste">${prix ? 'Souscrire l’abonnement'
+      : 'Administration › Licence'}</button>`
+      : (superadmin ? '' : `<span class="bl-qui">Un superadmin de l’entreprise ${prix ? 'souscrit l’abonnement'
+        : 'trouve la marche à suivre'} (Administration › Licence).</span>`);
   }
   el.hidden = false;
   el.innerHTML = `<p class="bl-texte">${texte}</p>${geste}`;
   const b = el.querySelector('.bl-geste');
   if (b) b.onclick = () => ouvrirAdministration('licence');
+  return true;
+}
+
+// La question du jour `demande` a-t-elle été remise à plus tard dans ce navigateur ?
+function contributionRemise(demande) {
+  try { return !!demande && localStorage.getItem(CONTRIBUTION_PLUS_TARD) === demande; } catch (_e) { return false; }
+}
+
+/* La question d'une licence à la contribution, ou son
+   prélèvement en échec → vrai si le bandeau est posé. Rien ne bloque : la
+   question se range (« Plus tard »), l'échec reste dit. */
+function majBandeauContribution(el, L, superadmin) {
+  const k = superadmin && L.bloque !== true ? contributionDe(L) : null;
+  const question = !!k && k.etat === 'a_choisir';
+  if (!k || (!question && k.etat !== 'en_echec') || typeof rendreAdminLicence !== 'function') return false;
+  if (question && contributionRemise(k.demande)) return false;
+  el.hidden = false;
+  el.classList.add('bandeau-contribution');
+  if (question) el.classList.add('bandeau-question');
+  el.innerHTML = question
+    ? `<p class="bl-texte"><b>${QUESTION_CONTRIBUTION}</b> Choisissez votre contribution mensuelle.</p>
+      <button type="button" class="bl-geste">Choisir ma contribution</button>
+      <button type="button" class="bl-geste bl-plus-tard">Plus tard</button>`
+    : `<p class="bl-texte"><b>Le dernier prélèvement a échoué</b> : reprenez le paiement, ou changez de montant.</p>
+      <button type="button" class="bl-geste">Voir ma contribution</button>`;
+  el.querySelector('.bl-geste').onclick = () => ouvrirAdministration('licence');
+  const plusTard = el.querySelector('.bl-plus-tard');
+  if (plusTard) {
+    plusTard.onclick = () => {
+      try { localStorage.setItem(CONTRIBUTION_PLUS_TARD, k.demande); } catch (_e) { /* elle reviendra au rechargement */ }
+      el.hidden = true;
+      el.innerHTML = '';
+    };
+  }
   return true;
 }
 
@@ -5569,6 +6536,43 @@ function rendrePageReservee(board, cle, sous) {
   } catch (e) { vueEnPanne(board, cle, e); }
 }
 
+/* Une note écrite sur plusieurs lignes se lit comme telle : une ligne qui
+   commence par « - » est un point de liste. Une note en HTML passe telle quelle. */
+function noteEnLignes(texte) {
+  if (!/\n/.test(texte) || /<(?:ul|ol|li|p|div|table)\b/i.test(texte)) return texte;
+  let html = '';
+  let liste = false;
+  for (const ligne of texte.split('\n').map((l) => l.trim())) {
+    if (!ligne) continue;
+    const point = /^[-•]\s+(.*)$/.exec(ligne);
+    if (liste && !point) { html += '</ul>'; liste = false; }
+    if (point && !liste) { html += '<ul>'; liste = true; }
+    html += point ? `<li>${point[1]}</li>` : `${html ? '<br>' : ''}${ligne}`;
+  }
+  return html + (liste ? '</ul>' : '');
+}
+
+/* « Guide de lecture », sous le titre de la page : il déplie la note de
+   l'onglet, repliée par défaut — la page commence par ses chiffres. Un
+   avertissement (« ⚠ ») ne se replie pas. Une instance peut y ranger une
+   note de plus (celle d'un sous-onglet) : le même bouton les ouvre toutes. */
+function poserGuide(note, texte) {
+  const bouton = document.querySelector('#page-tete .page-guide');
+  if (!bouton || /^\s*⚠/.test(texte)) return;
+  const notes = [...(bouton.hidden ? [] : bouton._notes || []), note];
+  bouton._notes = notes;
+  note.setAttribute('id', notes.length > 1 ? `guide-de-lecture-${notes.length}` : 'guide-de-lecture');
+  note.hidden = true;
+  bouton.hidden = false;
+  bouton.setAttribute('aria-controls', notes.map((n) => n.getAttribute('id')).join(' '));
+  bouton.setAttribute('aria-expanded', 'false');
+  bouton.onclick = () => {
+    const ouvrir = note.hidden;
+    for (const n of notes) n.hidden = !ouvrir;
+    bouton.setAttribute('aria-expanded', String(ouvrir));
+  };
+}
+
 function showTab(tabKey, subtabWanted) {
   // L'écran de licence posé, aucune page ne se rend derrière lui : elle appellerait des routes refusées (402).
   if (_licenceArret) return;
@@ -5621,9 +6625,10 @@ function showTab(tabKey, subtabWanted) {
     // Un bandeau : le pictogramme de la cible, puis la phrase de l'onglet.
     note.innerHTML = `<span class="tab-note-ic" aria-hidden="true">${svgIcone('cible')}</span>`
       + `<div class="tab-note-texte">${sep > 0
-        ? `<strong>${tab.note.slice(0, sep)}</strong> : ${tab.note.slice(sep + 3)}`
-        : tab.note}</div>`;
+        ? `<strong>${tab.note.slice(0, sep)}</strong> : ${noteEnLignes(tab.note.slice(sep + 3))}`
+        : noteEnLignes(tab.note)}</div>`;
     board.appendChild(note);
+    poserGuide(note, tab.note);
   }
   const allKpis = META.kpis.filter((k) => k.tab === tabKey);
   currentSubtab = null;
@@ -5703,7 +6708,7 @@ function showTab(tabKey, subtabWanted) {
 function gabaritCarte(k, opts) {
   const O = opts && typeof opts === 'object' ? opts : {};
   const sql = estKpiSql(k);
-  const titre = sql ? escHtml(titreSql(k)) : k.title;
+  const titre = sql ? escHtml(titreSql(k)) : espacesLiees(k.title);
   // Ranger (Mon espace, un tableau modifiable : `O.ordre`) — la poignée ; la même chose est dans le panneau.
   const poignee = O.ordre === true ? `
         <button class="ck-poignee" type="button" data-deplacer="${escHtml(k.key)}" aria-pressed="false"
@@ -5729,7 +6734,7 @@ function poserCartes(board, kpis, opts) {
     if (O.sections !== false && k.section && k.section !== lastSection) {
       const h = document.createElement('div');
       h.className = 'section-head';
-      h.textContent = k.section;
+      poserTitreDePartie(h, k.section);
       board.appendChild(h);
       lastSection = k.section;
     }
@@ -5745,7 +6750,159 @@ function poserCartes(board, kpis, opts) {
     const largeur = largeurCarte(k);
     if (largeur) card.setAttribute('data-largeur', String(largeur));
     card.innerHTML = gabaritCarte(k, O);
+    // Du même nom que sa partie, qu'elle ouvre : son nom ne se redit pas.
+    if (O.sections !== false && redondante(k, kpis, largeur)) card.classList.add('nom-dit');
     board.appendChild(card);
+  }
+  alignerLesChiffres(board);
+}
+
+/* « Où finira l'année — une estimation », « Les retards (livraisons et
+   factures) », « La semaine en cours : ventes, marge et retards de livraison » :
+   le titre, puis, en petit, ce qui le précise. Un tiret entre parenthèses ne coupe rien, deux points ne coupent qu'un long
+   titre ; le numéro cerclé ne se lit pas, l'ordre de la page le dit. */
+function titreDecoupe(texte) {
+  const t = String(texte).replace(/^[\u2460-\u2473\u2776-\u277f]\s*/, '');
+  const m = (t.length > 56 && /^(\S[^():—–]{4,40}?)\s+:\s+(\S.*)$/.exec(t))
+    || /^(\S[^()]{2,}?)\s+[—–]\s+(\S.*)$/.exec(t) || /^(\S[^()]{2,}?)\s+\(([^()]{12,})\)$/.exec(t);
+  return m ? [m[1], m[2]] : [t, ''];
+}
+function poserTitreDePartie(h, texte) {
+  h.setAttribute('data-partie', String(texte));   // le nom entier : ce que lit poserSurtitres
+  poserTitreDecoupe(h, texte);
+}
+function poserTitreDecoupe(h, texte) {
+  const [titre, suite] = titreDecoupe(texte).map(espacesLiees);
+  h.textContent = titre;
+  if (!suite) return;
+  for (const [classe, mots] of [['lecteur-seul', ' — '], ['section-suite', suite]]) {
+    const el = document.createElement('span');
+    el.className = classe;
+    el.textContent = mots;
+    h.appendChild(el);
+  }
+}
+
+// La seule carte d'une partie, dont le nom commence par le titre de cette partie ; ou la première, sur toute la ligne, au même nom.
+function redondante(k, kpis, largeur) {
+  const siennes = k.section ? kpis.filter((x) => x.section === k.section) : [];
+  if (siennes[0] !== k) return false;
+  const nu = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+  const partie = nu(titreDecoupe(k.section)[0]);
+  return partie.length > 2 && (siennes.length === 1 ? `${nu(k.title)} `.startsWith(`${partie} `) : largeur === 12 && nu(k.title) === partie);
+}
+
+/* UNE LIGNE DE CARTES VA D'UN BORD À L'AUTRE. PURE : `cartes` =
+   [{large, chiffre}], dans leur ordre → leurs largeurs, en douzièmes.
+   — à côté d'un graphique ou d'un tableau, c'est lui qui prend le blanc ;
+   — des chiffres seuls se partagent la ligne : un, deux, trois ou quatre ;
+   — à partir de cinq, ils se rangent par quatre ou par trois, selon ce qui
+     laisse le moins de blanc, et gardent les mêmes colonnes ;
+   — un chiffre resté seul sous deux autres les rejoint. */
+function lignesPleines(cartes) {
+  const larges = cartes.map((c) => c.large);
+  const lignes = [];
+  let place = 0;
+  larges.forEach((l, i) => {
+    if (!lignes.length || place + l > 12) { lignes.push([]); place = 0; }
+    lignes[lignes.length - 1].push(i);
+    place += l;
+  });
+  const chiffres = (ligne) => ligne.every((i) => cartes[i].chiffre);
+  lignes.forEach((ligne, r) => {
+    const reste = 12 - ligne.reduce((s, i) => s + cartes[i].large, 0);
+    if (reste <= 0) return;
+    if (!chiffres(ligne)) {
+      const autres = ligne.filter((i) => !cartes[i].chiffre);
+      autres.forEach((i, n) => { larges[i] += Math.floor(reste / autres.length) + (n < reste % autres.length ? 1 : 0); });
+      return;
+    }
+    let debut = r;
+    while (debut > 0 && chiffres(lignes[debut - 1])) debut -= 1;
+    const suite = lignes.slice(debut, r + 1).flat();
+    if (debut === r) {
+      if (12 % ligne.length === 0) ligne.forEach((i) => { larges[i] = 12 / ligne.length; });
+    } else if (suite.every((i) => cartes[i].large === 3)) {
+      const blanc = (c) => (c - (suite.length % c)) % c;
+      if (blanc(3) < blanc(4)) suite.forEach((i) => { larges[i] = 4; });
+    } else if (ligne.length === 1 && lignes[r - 1].length === 2) {
+      [...lignes[r - 1], ...ligne].forEach((i) => { larges[i] = 4; });
+    } else if (12 % ligne.length === 0) ligne.forEach((i) => { larges[i] = 12 / ligne.length; });
+  });
+  return larges;
+}
+
+// Pose ces largeurs (`--etendue`, style.css) sur les cartes d'une page, partie par partie.
+function remplirLesLignes(board) {
+  const enfants = Array.from(board.children || []);
+  const cartes = enfants.filter((c) => c.classList && c.classList.contains('card') && c.style);
+  for (const c of cartes) { c.removeAttribute('data-etendue'); if (c.style.removeProperty) c.style.removeProperty('--etendue'); }
+  if (typeof getComputedStyle !== 'function' || !window.matchMedia || !window.matchMedia('(min-width: 761px)').matches) return;
+  const large = (c) => {
+    const st = getComputedStyle(c);
+    const m = /span\s+(\d+)/.exec(`${(st && st.gridColumnStart) || ''} ${(st && st.gridColumnEnd) || ''}`);
+    return m ? Number(m[1]) : 0;
+  };
+  let partie = [];
+  const finir = () => {
+    const lues = partie.map((c) => ({ large: large(c), chiffre: EST_UN_CHIFFRE(c) }));
+    if (lues.length && lues.every((x) => x.large > 0 && x.large <= 12)) {
+      lignesPleines(lues).forEach((l, i) => {
+        if (l === lues[i].large) return;
+        partie[i].setAttribute('data-etendue', String(l));
+        partie[i].style.setProperty('--etendue', String(l));
+      });
+    }
+    partie = [];
+  };
+  for (const c of enfants) {
+    if (!cartes.includes(c)) finir();
+    else if (c.style.display !== 'none') partie.push(c);
+  }
+  finir();
+}
+
+/* Dans une rangée faite seulement de chiffres, les valeurs s'alignent, que
+   leur nom tienne sur une ligne ou sur trois : la carte partage ses étages
+   avec ses voisines (style.css, `.card.aligne`) — le nom et le chiffre, et,
+   si l'une d'elles les porte, le nom de sa partie et ses pastilles. Une
+   rangée qui mêle un tableau ou un graphique garde les siens. Les rangées se
+   lisent sur la page posée, et se relisent quand la fenêtre change de grille. */
+const EST_UN_CHIFFRE = (c) => c.classList.contains('scalar') || c.classList.contains('jauge');
+const ETAGES = ['surtitre', 'ck-tete', 'ck-marque'];   // le dernier, sans nom, est le corps
+function etageDe(el) {
+  const i = ETAGES.findIndex((nom) => el.classList && el.classList.contains(nom));
+  return i < 0 ? ETAGES.length : i;
+}
+function partagerLesEtages(rangee) {
+  const morceaux = rangee.flatMap((c) => Array.from(c.children || []));
+  const etages = [...new Set(morceaux.map(etageDe))].sort((a, b) => a - b);
+  for (const m of morceaux) if (m.style) m.style.gridRow = String(etages.indexOf(etageDe(m)) + 1);
+  for (const c of rangee) {
+    if (c.style && c.style.setProperty) c.style.setProperty('--etages', String(etages.length));
+    c.classList.add('aligne');
+  }
+}
+function alignerLesChiffres(board) {
+  if (!board || typeof board.querySelectorAll !== 'function') return;
+  remplirLesLignes(board);
+  const cartes = Array.from(board.querySelectorAll('.card')).filter((c) => c.parentNode === board);
+  for (const c of cartes) c.classList.remove('aligne');
+  const rangees = new Map();
+  for (const c of cartes) {
+    if (typeof c.offsetTop !== 'number' || !c.offsetParent) continue;
+    if (!rangees.has(c.offsetTop)) rangees.set(c.offsetTop, []);
+    rangees.get(c.offsetTop).push(c);
+  }
+  for (const r of rangees.values()) if (r.length > 1 && r.every(EST_UN_CHIFFRE)) partagerLesEtages(r);
+}
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+  for (const requete of ['(min-width: 1280px)', '(min-width: 1101px)', '(min-width: 761px)', '(min-width: 641px)']) {
+    const large = window.matchMedia(requete);
+    if (large && typeof large.addEventListener === 'function') {
+      large.addEventListener('change', () => alignerLesChiffres(document.querySelector('#board')));
+    }
   }
 }
 
@@ -5753,7 +6910,7 @@ function poserCartes(board, kpis, opts) {
    d'un chiffre seul (une jauge en est un) la carte entière — sauf sur ce qui
    a déjà un effet, ou quand on y choisit du texte. `opts.tableau` : le tableau d'où elles
    viennent (« Retirer de ce tableau »). */
-const PAS_LA_CARTE = 'a, button, input, select, textarea, label, summary, [data-gokpi]';
+const PAS_LA_CARTE = 'a, button, input, select, textarea, label, details, [data-gokpi]';
 function brancherCartes(board, opts) {
   const O = opts && typeof opts === 'object' ? opts : {};
   const ouvrir = (b) => ouvrirKpi(b.getAttribute('data-ouvrir'), { tableau: O.tableau });
@@ -6504,11 +7661,21 @@ function poserEnTetePage() {
   const texte = document.createElement('div');
   texte.className = 'page-tete-texte';
   // Le titre d'un onglet est le h1 de sa page, comme celui de Mon espace ou de l'Administration.
-  for (const [balise, classe] of [['p', 'page-fil'], ['h1', 'page-titre'], ['p', 'page-question']]) {
+  // Sous lui, une ligne : la question de la page, puis « Guide de lecture » (poserGuide).
+  const sous = document.createElement('div');
+  sous.className = 'page-sous';
+  for (const [balise, classe, ou] of [['p', 'page-fil', texte], ['h1', 'page-titre', texte], ['p', 'page-question', sous]]) {
     const el = document.createElement(balise);
     el.className = classe;
-    texte.appendChild(el);
+    ou.appendChild(el);
   }
+  const guide = document.createElement('button');
+  guide.type = 'button';
+  guide.className = 'page-guide';
+  guide.textContent = 'Guide de lecture';
+  guide.hidden = true;
+  sous.appendChild(guide);
+  texte.appendChild(sous);
   const outils = document.createElement('div');
   outils.className = 'page-outils';
   tete.appendChild(texte);
@@ -6525,6 +7692,8 @@ function majEnTetePage(cle) {
   // Ce qui commandait la page d'avant (sa période) part avec elle.
   const outils = tete.querySelector('.page-outils');
   for (const x of Array.from(outils ? outils.children : [])) x.remove();
+  const guide = tete.querySelector('.page-guide');
+  if (guide) guide.hidden = true;
   if (!E) return;
   for (const [classe, valeur] of [['page-fil', E.fil], ['page-titre', E.titre], ['page-question', E.question]]) {
     const el = tete.querySelector(`.${classe}`);
@@ -6841,20 +8010,29 @@ function majEntreeEspace() {
   majGroupesNav();
 }
 
-/* LE MENU EN DEUX GROUPES — « Vos chiffres » : les portes ou les onglets de
-   l'instance, puis ses tableaux ; « Votre BI » : les pages du châssis. Un
-   groupe sans entrée ne montre pas son titre. */
+/* LE MENU EN GROUPES — « Vos chiffres » : les portes ou les onglets de
+   l'instance, puis ses tableaux ; « Votre BI » : les pages du châssis. Une
+   instance qui range ses portes (`groupe`) donne ses propres titres, dans
+   l'ordre de ses portes ; ses tableaux ferment le dernier. Un groupe sans
+   entrée ne montre pas son titre. */
 const GROUPES_NAV = [['chiffres', 'Vos chiffres'], ['bi', 'Votre BI']];
+const nomDuGroupe = (p) => (p && typeof p.groupe === 'string' ? p.groupe.trim() : '');
+function groupesDuMenu(portes) {
+  const noms = Array.from(new Set(portes.map(nomDuGroupe)));
+  return [...(noms.length ? noms.map((nom, i) => (nom ? [`portes-${i + 1}`, nom] : GROUPES_NAV[0])) : [GROUPES_NAV[0]]),
+    GROUPES_NAV[1]];
+}
 
 function groupeNav(cle) {
   return typeof document !== 'undefined' ? document.querySelector(`#tabs .nav-groupe[data-groupe="${cle}"]`) : null;
 }
 
 function majGroupesNav() {
-  for (const [cle] of GROUPES_NAV) {
-    const g = groupeNav(cle);
-    if (g) g.hidden = g.children.length < 2;
-  }
+  document.querySelectorAll('#tabs .nav-groupe').forEach((g) => { g.hidden = g.children.length < 2; });
+}
+// Le groupe qui porte « Tableaux » : le dernier de l'instance.
+function groupeDesTableaux() {
+  return typeof document !== 'undefined' ? document.querySelector('#tabs .nav-groupe[data-tableaux]') : null;
 }
 
 /* Les entrées vivent dans UNE liste (`.nav-entrees`), entre la marque et le
@@ -6866,7 +8044,8 @@ function construireNavigation(nav) {
   const liste = document.createElement('div');
   liste.className = 'nav-entrees';
   const groupes = {};
-  for (const [cle, titre] of GROUPES_NAV) {
+  const titres = groupesDuMenu(portes);
+  for (const [cle, titre] of titres) {
     const g = document.createElement('div');
     g.className = 'nav-groupe';
     g.setAttribute('data-groupe', cle);
@@ -6880,6 +8059,8 @@ function construireNavigation(nav) {
     liste.appendChild(g);
     groupes[cle] = g;
   }
+  const dernier = groupes[titres[titres.length - 2][0]];
+  dernier.setAttribute('data-tableaux', '');
   nav.appendChild(liste);
 
   if (!portes.length) {                       // repli : la liste plate
@@ -6888,9 +8069,12 @@ function construireNavigation(nav) {
     const outils = new Set((META.outils || []).flatMap((o) => (Array.isArray(o.tabs) ? o.tabs : [])));
     META.tabs.filter((t) => !outils.has(t.key))
       .forEach((t) => groupes.chiffres.appendChild(avecIcone(lienOnglet(t), iconeDe(t.key))));
-  } else construirePortes(groupes.chiffres, portes, parCle);
+  } else {
+    const parNom = new Map(titres.slice(0, -1).map(([cle, nom]) => [cle === 'chiffres' ? '' : nom, groupes[cle]]));
+    construirePortes((p) => parNom.get(nomDuGroupe(p)), portes, parCle);
+  }
   const tableaux = entreeTableaux();
-  if (tableaux) groupes.chiffres.appendChild(tableaux);
+  if (tableaux) dernier.appendChild(tableaux);
   entreesReservees().forEach((a) => groupes.bi.appendChild(a));
   majGroupesNav();
   // Avant la première page : les portes que le lecteur a dépliées (showTab ajoute celle de la page).
@@ -6941,10 +8125,10 @@ function entreeTableaux() {
 }
 
 /* Après init (un tableau composé, renommé, supprimé ; le tour de
-   /api/meta) : l'entrée se refait EN PLACE, en fin de « Vos chiffres ».
+   /api/meta) : l'entrée se refait EN PLACE, en fin de groupe.
    construireNavigation ne tourne qu'une fois. */
 function majEntreeTableaux() {
-  const groupe = META ? groupeNav('chiffres') : null;
+  const groupe = META ? groupeDesTableaux() : null;
   if (!groupe) return;
   const ancienne = groupe.querySelector('.porte-tableaux');
   const neuve = entreeTableaux();
@@ -7087,7 +8271,8 @@ function porteDepliable(cle, id, nom, icone, question) {
   return { enveloppe, menu };
 }
 
-function construirePortes(groupe, portes, parCle) {
+// `groupeDe` : une porte → le groupe du menu où elle se pose.
+function construirePortes(groupeDe, portes, parCle) {
   portes.forEach((p, i) => {
     const onglets = (p.tabs || []).map((k) => parCle[k]).filter(Boolean);
     if (!onglets.length) return;
@@ -7097,7 +8282,7 @@ function construirePortes(groupe, portes, parCle) {
       a.textContent = p.label || onglets[0].label;
       avecIcone(a, iconeDe(p.key) || iconeDe(onglets[0].key));
       if (p.question) a.title = p.question;
-      groupe.appendChild(a);
+      groupeDe(p).appendChild(a);
       return;
     }
 
@@ -7107,7 +8292,7 @@ function construirePortes(groupe, portes, parCle) {
       P.menu.appendChild(lienOnglet(t));
       _porteDesOnglets.set(t.key, cle);
     });
-    groupe.appendChild(P.enveloppe);
+    groupeDe(p).appendChild(P.enveloppe);
   });
 }
 
@@ -7238,7 +8423,7 @@ function poserBarreHaut(nav, nom) {
   titre.textContent = nom;
   barre.appendChild(ouvrir);
   barre.appendChild(titre);
-  barre.appendChild(boutonIcone('btn-chercher', 'chercher', 'Trouver un chiffre', () => ouvrirRecherche()));
+  barre.appendChild(boutonIcone('btn-chercher', 'chercher', 'Rechercher', () => ouvrirRecherche()));
   const voile = document.createElement('div');
   voile.className = 'nav-voile';
   voile.onclick = () => fermerMenu();
@@ -7340,8 +8525,10 @@ function phraseAbonnement(A) {
       ? ` (${n} jour${n > 1 ? 's' : ''} restant${n > 1 ? 's' : ''})` : ''}`;
   }
   if (A.etat === 'a_souscrire') {
-    return `essai gratuit terminé${A.essai_fin ? ` le ${jourLicence(A.essai_fin)}` : ''} — pour continuer, un `
-      + 'superadmin souscrit l’abonnement dans Administration › Licence';
+    const fini = `essai gratuit terminé${A.essai_fin ? ` le ${jourLicence(A.essai_fin)}` : ''}`;
+    // Sans prix dans la clé : l'abonnement se prépare avec l'éditeur, la section dit comment.
+    return eurosRonds(A.prix) ? `${fini} — pour continuer, un superadmin souscrit l’abonnement dans Administration › `
+      + 'Licence' : fini;
   }
   if (A.etat === 'en_echec') {
     return 'le dernier prélèvement de l’abonnement a échoué — mettez à jour le moyen de paiement dans '
@@ -7375,7 +8562,7 @@ function construireBarre() {
     const chercher = document.createElement('button');
     chercher.type = 'button';
     chercher.className = 'nav-chercher';
-    chercher.innerHTML = `${svgChassis('chercher')}<span>Trouver un chiffre</span>`
+    chercher.innerHTML = `${svgChassis('chercher')}<span>Rechercher</span>`
       + '<span class="raccourci-clavier" aria-hidden="true">⌘K</span>';
     // Le menu d'une petite fenêtre se ferme d'abord : la recherche rendra le focus à son bouton.
     chercher.onclick = () => { fermerMenu(); ouvrirRecherche(); };
@@ -7743,6 +8930,7 @@ function majMenuCompte() {
    répète ce qui est déjà écrit se lit comme une information et n'en est
    pas une. */
 function poserSurtitres(racine, tab) {
+  let poses = 0;
   racine.querySelectorAll('.card').forEach((carte) => {
     if (carte.querySelector('.surtitre')) return;
     const cle = carte.getAttribute('data-cle');
@@ -7760,12 +8948,15 @@ function poserSurtitres(racine, tab) {
     while (prec && !prec.classList.contains('section-head')) {
       prec = prec.previousElementSibling;
     }
-    if (prec && prec.textContent.trim() === texte.trim()) return;
+    if (prec && (prec.getAttribute('data-partie') || prec.textContent).trim() === texte.trim()) return;
     const chip = document.createElement('span');
     chip.className = 'surtitre';
-    chip.textContent = texte;
+    chip.textContent = titreDecoupe(texte)[0];
     carte.prepend(chip);
+    poses += 1;
   });
+  // Un étage de plus au-dessus des noms : les rangées de chiffres se recalent.
+  if (poses) alignerLesChiffres(racine);
 }
 
 /* LES DOMAINES, en pied du cap. Le premier écran doit répondre « où en
@@ -7852,14 +9043,14 @@ function placerAregarder(board, bloc) {
   else board.prepend(bloc);
 }
 
-/* ── « Trouver un chiffre » ────────────────────────────────────────────
+/* ── « Rechercher » ────────────────────────────────────────────────────
    Quand les cartes sont trop nombreuses pour être parcourues : aucune
    navigation ne remplace alors la frappe directe. Indexe titres,
    définitions, sections et sous-onglets ; Entrée ouvre la carte dans sa
    fenêtre, sans faire perdre sa place. Les KPI en SQL s'y trouvent aussi,
-   marqués, avec leur auteur — et par le mot « sql » —, et les règles que le
-   lecteur a le droit de lire, après les chiffres. Tout ce qui s'affiche
-   s'échappe. */
+   marqués, avec leur auteur — et par le mot « sql ». Les pages du menu et
+   les tableaux passent avant les chiffres, les règles que le lecteur a le
+   droit de lire, après. Tout ce qui s'affiche s'échappe. */
 let _indexRech = null;
 let _reglesRech = [];
 let _selRech = 0;
@@ -7916,7 +9107,22 @@ function indexRecherche() {
   return _indexRech;
 }
 
-function phraseRecherche() { return vueActive('doctrine') ? 'Un chiffre, une règle' : 'Un chiffre'; }
+/* Les pages, sous le nom que le menu leur donne : les onglets (leur porte à
+   côté, leur icône ou la sienne), les tableaux que le lecteur lit, les pages
+   du châssis. Relues à chaque frappe : un tableau naît ou s'en va. */
+function pagesRecherche() {
+  const page = (cle, nom, ou, icone) => ({ page: cle, nom, titre: String(nom || '').toLowerCase(),
+    texte: `${nom} ${ou}`.toLowerCase(), ou, icone });
+  return (META.tabs || []).map((t) => {
+    const E = enTeteDePage(t.key) || { titre: t.label, fil: '' };
+    const porte = (META.portes || []).find((p) => Array.isArray(p.tabs) && p.tabs.includes(t.key));
+    return page(t.key, E.titre || t.label, ['Page', E.fil].filter(Boolean).join(' · '),
+      iconeDe(t.key) || (porte && iconeDe(porte.key)) || 'document');
+  }).concat(tableauxDeMeta().map((t) => page(cleDeTableau(t.id), t.titre || `Tableau n° ${t.id}`, 'Tableau', 'grille')),
+    VUES_RESERVEES.filter((v) => !v.horsNav && vueActive(v.cle)).map((v) => page(v.cle, v.label, 'Page', ICONES_VUES[v.cle])));
+}
+
+function phraseRecherche() { return vueActive('doctrine') ? 'Un chiffre, une page, une règle' : 'Un chiffre, une page'; }
 
 function rendreResultats(q) {
   const res = $('#rech-res');
@@ -7927,22 +9133,32 @@ function rendreResultats(q) {
     return;
   }
   const scores = [];
-  for (const e of indexRecherche().concat(_reglesRech)) {
+  // « Les membres » commence aussi par « membres ».
+  const commence = (titre) => titre.startsWith(query) || titre.replace(/^(?:les? |la |l['’])/, '').startsWith(query);
+  for (const e of pagesRecherche().concat(indexRecherche(), _reglesRech)) {
     let sc = 0;
-    if (e.titre.startsWith(query)) sc = 3;
+    if (commence(e.titre)) sc = 3;
     else if (e.titre.includes(query)) sc = 2;
     else if (e.texte.includes(query)) sc = 1;
     if (sc) scores.push([sc, e]);
   }
-  scores.sort((a, b) => b[0] - a[0] || !!a[1].regle - !!b[1].regle || a[1].titre.localeCompare(b[1].titre));
+  const rang = (e) => (e.page ? 0 : e.regle ? 2 : 1);
+  scores.sort((a, b) => b[0] - a[0] || rang(a[1]) - rang(b[1]) || a[1].titre.localeCompare(b[1].titre));
   const top = scores.slice(0, 12);
+  const vers = (e) => (e.page ? `data-page="${escHtml(e.page)}"`
+    : e.regle ? `data-regle="${e.regle}"` : `data-cle="${escHtml(e.k.key)}"`);
+  // Le nom d'abord, l'icône en dernier : un lecteur d'écran entend le nom ; la feuille met l'icône à gauche.
   res.innerHTML = top.length
-    ? top.map(([, e], i) => `<button type="button" class="${i === 0 ? 'actif' : ''}"
-        ${e.regle ? `data-regle="${e.regle}"` : `data-cle="${escHtml(e.k.key)}"`}><span>${
+    ? top.map(([, e], i) => `<button type="button" class="rech-ligne${i === 0 ? ' actif' : ''}"
+        ${vers(e)}><span>${
   escHtml(e.nom || e.k.key)}</span>${e.sql ? badgeSql(e.k) : ''}
-        <span class="rech-ou">${escHtml(e.ou)}</span></button>`).join('')
+        <span class="rech-ou">${escHtml(e.ou)}</span><span class="rech-ic" aria-hidden="true">${
+  svgIcone(e.icone || (e.regle ? ICONES_VUES.doctrine : 'barres'))}</span></button>`).join('')
     : `<div class="rech-vide">Aucun chiffre ne correspond. Demandez-le à votre IA.${demandesServies()
       ? '<p><button type="button" class="vue-btn petit second" data-demande-neuve>Faire une demande</button></p>' : ''}</div>`;
+  res.querySelectorAll('[data-page]').forEach((b) => {
+    b.onclick = () => { fermerRecherche(); allerVers(b.getAttribute('data-page')); };
+  });
   res.querySelectorAll('[data-cle]').forEach((b) => {
     b.onclick = () => { fermerRecherche(); ouvrirKpi(b.dataset.cle); };
   });
@@ -7961,14 +9177,17 @@ function rendreResultats(q) {
 function construireRecherche() {
   const ov = document.createElement('div');
   ov.id = 'rech-overlay';
-  ov.innerHTML = `<div class="rech-boite" role="dialog" aria-label="Trouver un chiffre">
+  ov.innerHTML = `<div class="rech-boite" role="dialog" aria-label="Rechercher">
+      <div class="rech-tete"><h2>Rechercher</h2><button type="button" class="x" id="rech-close"
+        title="Fermer (Échap)" aria-label="Fermer">${svgChassis('fermer')}</button></div>
       <label class="rech-champ">${svgChassis('chercher')}<input type="search" id="rech-input" autocomplete="off"
-        aria-label="Trouver un chiffre" placeholder="${escHtml(phraseRecherche())}"></label>
+        aria-label="Rechercher" placeholder="${escHtml(phraseRecherche())}"></label>
       <div class="rech-res" id="rech-res"></div>
       <div class="rech-pied">↑↓ naviguer · Entrée ouvrir · Échap fermer</div>
     </div>`;
   document.body.appendChild(ov);
   ov.addEventListener('click', (e) => { if (e.target === ov) fermerRecherche(); });
+  ov.querySelector('#rech-close').onclick = () => fermerRecherche();
   const input = ov.querySelector('#rech-input');
   input.addEventListener('input', () => rendreResultats(input.value));
   input.addEventListener('keydown', (e) => {
@@ -8175,7 +9394,7 @@ function buildInfoDialog() {
     <div class="info-dialog">
       <div class="info-head">
         <h2 id="info-title"></h2>
-        <button class="ghost" id="info-close">✕ fermer</button>
+        <button type="button" class="x" id="info-close" title="Fermer (Échap)" aria-label="Fermer">${svgChassis('fermer')}</button>
       </div>
       <div class="info-body" id="info-body"></div>
     </div>`;
@@ -8217,15 +9436,15 @@ function buildPresOverlay() {
   ov.innerHTML = `
     <div class="pres-top">
       <div class="pres-context" id="pres-context"></div>
-      <div class="pres-counter" id="pres-counter"></div>
-      <button class="ghost" id="pres-close">✕ quitter (Échap)</button>
+      <div class="pres-pas"><button type="button" class="pres-arrow" id="pres-prev" title="Précédent (←)"
+        aria-label="Précédent">${svgChassis('gauche')}</button><span class="pres-counter" id="pres-counter"></span><button
+        type="button" class="pres-arrow" id="pres-next" title="Suivant (→)" aria-label="Suivant">${svgChassis('droite')}</button></div>
+      <button type="button" class="x" id="pres-close" title="Quitter (Échap)" aria-label="Quitter">${svgChassis('fermer')}</button>
     </div>
     <div class="pres-stage">
       <div class="pres-left" id="pres-left"></div>
       <div class="pres-right" id="pres-right"></div>
-    </div>
-    <button class="pres-arrow" id="pres-prev" title="Précédent (←)">‹</button>
-    <button class="pres-arrow" id="pres-next" title="Suivant (→)">›</button>`;
+    </div>`;
   document.body.appendChild(ov);
   $('#pres-close').onclick = closePresentation;
   $('#pres-prev').onclick = () => movePres(-1);
@@ -8364,8 +9583,8 @@ async function showSlide(i) {
     }
     return `<div class="pres-exp">
       ${solo ? '' : `<h3>${escHtml(k.title)}</h3>`}
-      <h4>💡 Comment ça marche</h4><p>${escHtml(exp.theorie)}</p>
-      <h4>📊 Ce que disent les chiffres</h4><p>${escHtml(exp.interpretation)}</p>
+      <h4>Comment on le calcule</h4><p>${escHtml(exp.theorie)}</p>${
+  texteKpi(exp.interpretation) ? `<h4>Ce que disent les chiffres</h4><p>${escHtml(exp.interpretation)}</p>` : ''}
     </div>`;
   }));
   if (seq !== presState.seq) return;
@@ -8402,7 +9621,7 @@ function buildSqlConsole() {
       <div class="sql-head">
         <div><strong>Console SQL</strong>
           <span class="sql-hint">Lecture seule · 10 000 lignes au plus · Ctrl/Cmd + Entrée pour lancer</span></div>
-        <button class="ghost" id="sql-close">✕ fermer</button>
+        <button type="button" class="x" id="sql-close" title="Fermer" aria-label="Fermer">${svgChassis('fermer')}</button>
       </div>
       <div class="sql-body">
         <button type="button" class="ghost sql-arbre-bascule" id="sql-arbre-bascule"
@@ -8414,8 +9633,8 @@ function buildSqlConsole() {
           <textarea id="sql-input" spellcheck="false"
             placeholder="SELECT …  (le bouton ▸ d'une table insère une requête d'exemple ; cliquer une colonne insère son nom)"></textarea>
           <div class="sql-actions">
-            <button id="sql-run">▶ Exécuter</button>
-            <button id="sql-csv" class="ghost" disabled>⬇ Télécharger CSV</button>
+            <button type="button" class="vue-btn petit" id="sql-run">Exécuter</button>
+            <button type="button" class="vue-btn second petit" id="sql-csv" disabled>Télécharger le CSV</button>
             <span id="sql-info" class="sql-info"></span>
           </div>
           <div class="sql-result" id="sql-result"></div>
@@ -9516,20 +10735,11 @@ let _seqAdmin = 0;
 // au-delà de `maxMs`, la page le dit.
 const REDEMARRAGE = { sondeMs: 1500, surMs: 8000, maxMs: 120000 };
 
-// Ce que règle chaque onglet, pour la phrase d'en-tête de l'administration.
-const OBJETS_ADMIN = { comptes: 'les comptes', profils: 'les profils de droits',
-  groupes: 'les groupes et leurs responsables', mcp: 'l’accès de Claude (MCP)',
-  licence: 'la licence', invitations: 'les invitations' };
-
 function htmlAdministration(onglets, actif) {
-  const noms = onglets.map((o) => OBJETS_ADMIN[o.cle]).filter(Boolean);
-  const quoi = noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}` : (noms[0] || '');
   return `<div class="vue vue-admin">
     <header class="vue-entete"><div>
-      <p class="vue-surtitre">Superadmin</p>
       <h1 class="vue-titre">Administration</h1>
-      <p class="vue-chapo">Ce que seul un superadmin règle${quoi ? ` : ${escHtml(quoi)}` : ''} — et le journal
-        de qui a vu quoi. Ce rôle ne montre aucune donnée de plus : c’est le profil qui en décide.</p>
+      <p class="vue-chapo">Réservé aux superadmins. Ce rôle ne montre aucune donnée de plus : c’est le profil qui en décide.</p>
     </div></header>
     <div class="subtab-nav admin-onglets" role="tablist" aria-label="Rubriques de l’administration">${onglets.map((o) => {
     const oui = o === actif;
@@ -9895,10 +11105,11 @@ async function rendreAdminComptes(body, page, lien) {
           <label class="admin-champ-nom">Nom<input type="text" name="nom" maxlength="80" autocomplete="off"
             spellcheck="false"></label>
           <label class="admin-champ-profil">Profil<select name="profil">${options()}</select></label>
-          <label class="case"><input type="checkbox" name="superadmin"> Superadmin</label>
-          <label class="case"><input type="checkbox" name="technique"> Compte technique, non facturé</label>
-          <button type="submit" class="vue-btn petit">Créer le compte</button>
-          <span class="form-msg" role="status" aria-live="polite"></span></form>
+          <div class="admin-creer-pied">
+            <label class="case"><input type="checkbox" name="superadmin"> Superadmin</label>
+            <label class="case"><input type="checkbox" name="technique"> Compte technique, non facturé</label>
+            <button type="submit" class="vue-btn petit">Créer le compte</button>
+            <span class="form-msg" role="status" aria-live="polite"></span></div></form>
       </section>
       <section class="vue-carte admin-liste" aria-labelledby="admin-liste-titre">
         <div class="vue-carte-tete"><h2 id="admin-liste-titre">Les comptes</h2><span class="vue-doux">${compteur}</span></div>
@@ -11018,9 +12229,11 @@ function joursLicence(n) {
   return 'aucun : le cockpit est arrêté';
 }
 
-// Ce que l'abonnement attend, quand la clé sert encore : '' s'il n'attend rien.
+// Ce que l'abonnement attend, quand la clé sert encore : '' s'il n'attend rien. Sans prix dans la clé, rien ne se
+// souscrit d'ici : l'essai est terminé, et la section dit où écrire.
 function abonnementARegler(v) {
   const A = statutLicence(v) === 'ok' ? abonnementDe(v) : null;
+  if (A && A.etat === 'a_souscrire' && !eurosRonds(A.prix)) return 'Essai gratuit terminé';
   return (A && ABONNEMENT_A_REGLER[A.etat]) || '';
 }
 
@@ -11054,13 +12267,16 @@ function sectionLicence(cle, titre, contenu) {
 function etatLicenceHtml(v) {
   const st = statutLicence(v);
   // À l'abonnement, la clé ne porte pas une période payée : elle se renouvelle d'elle-même avant sa fin.
-  const abonnement = !!abonnementDe(v);
+  const abonnement = abonnementDe(v);
   const suspendue = v.bloque === true || LICENCE_ARRET.has(st);
+  // Le message du juge renvoie à cette page ; lue ici, la marche à suivre est un peu plus bas.
+  const message = abonnement && abonnement.etat === 'a_souscrire' && !eurosRonds(abonnement.prix)
+    ? `${phraseAbonnement(abonnement)} : la marche à suivre est plus bas.` : v.message;
   const fait = (dt, dd) => `<div><dt>${escHtml(dt)}</dt><dd>${dd}</dd></div>`;
   const source = v.source ? (SOURCES_LICENCE[v.source] || String(v.source)) : 'aucune clé valable';
   const puces = puceLicence(v) + (v.revoquee === true ? '<span class="puce puce-arret">Révoquée par Naolytics</span>' : '');
   return sectionLicence('etat', 'La licence', `<div class="vue-puces">${puces}</div>
-      ${v.message ? `<p class="licence-message">${escHtml(phraseCapitale(v.message))}</p>` : ''}
+      ${message ? `<p class="licence-message">${escHtml(phraseCapitale(message))}</p>` : ''}
       <dl class="compte-faits licence-faits">
         ${fait('Installation', v.instance_id ? `<code>${escHtml(String(v.instance_id))}</code>` : '—')}
         ${fait('Niveau', escHtml(v.tier ? String(v.tier) : '—'))}
@@ -11075,7 +12291,8 @@ function etatLicenceHtml(v) {
       <p class="vue-doux">${abonnement
     ? `La clé de licence se renouvelle seule, quand le cockpit se met à jour. « Vérifier de nouveau » la demande tout
         de suite : utile après un paiement, pour mettre l’abonnement à jour ici.`
-    : `Tant qu’elle est à jour chez Naolytics, la licence se renouvelle seule, quand le cockpit se met à jour.
+    : contributionDe(v) ? 'La période avance avec votre contribution. « Vérifier de nouveau » met la licence à jour tout de suite.'
+      : `Tant qu’elle est à jour chez Naolytics, la licence se renouvelle seule, quand le cockpit se met à jour.
         « Vérifier de nouveau » la demande tout de suite.`}</p>
       <div class="vue-actions"><button type="button" class="vue-btn petit second"
         data-licence-actualiser>Vérifier de nouveau</button></div>
@@ -11090,6 +12307,15 @@ function cleLicenceHtml() {
         lui. Elle s’applique tout de suite, sans redémarrage.</p>
       <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Enregistrer la clé</button>
         <span class="form-msg licence-msg" data-msg="cle"></span></div></form>`);
+}
+
+/* Un message sous ce qu'il dit : `etat` vrai pour un succès, 'encours' pour
+   l'attente (une couleur neutre), rien pour un refus. */
+function direEtat(msg, texte, etat) {
+  if (!msg) return;
+  msg.textContent = texte || '';
+  msg.classList.toggle('ok', etat === true);
+  msg.classList.toggle('encours', etat === 'encours');
 }
 
 /* Le verdict qu'un geste rend : META le prend (sous les clés que lit
@@ -11133,7 +12359,9 @@ async function rendreAdminLicence(body, page, suite) {
       // Le geste a abouti, la relecture non : la page se dessine du verdict du geste, et le dit.
       direLicence(body, suite.section, lu ? suite.message : `${suite.message} ${relectureLicence(res)}`,
         lu ? suite.ok : false);
-      const cible = (suite.focus && body.querySelector(suite.focus)) || body.querySelector(`#licence-t-${suite.section}`);
+      // `focus: null` : la page s'est relue d'elle-même, le focus reste où il est.
+      const cible = suite.focus === null ? null
+        : (suite.focus && body.querySelector(suite.focus)) || body.querySelector(`#licence-t-${suite.section}`);
       if (cible && typeof cible.focus === 'function') cible.focus();
     }
     return;
@@ -11167,12 +12395,7 @@ const relectureLicence = (res) => pasRelue(res.status === 403 ? 'réservé aux s
    d'annonce, qui existait avant lui. `etat` : vrai pour un succès,
    'encours' pour l'attente (une couleur neutre), rien pour un refus. */
 function direLicence(body, section, texte, etat) {
-  const msg = body.querySelector(`.licence-contenu [data-msg="${section}"]`);
-  if (msg) {
-    msg.textContent = texte || '';
-    msg.classList.toggle('ok', etat === true);
-    msg.classList.toggle('encours', etat === 'encours');
-  }
+  direEtat(body.querySelector(`.licence-contenu [data-msg="${section}"]`), texte, etat);
   const annonce = body.querySelector('[data-licence-annonce]');
   if (annonce) annonce.textContent = texte || '';
 }
@@ -11180,10 +12403,26 @@ function direLicence(body, section, texte, etat) {
 function dessinerLicence(body, page, v) {
   const contenu = body.querySelector('.licence-contenu');
   contenu.removeAttribute('aria-busy');
-  // Une licence à l'abonnement a SA section ; une autre n'a rien à régler ici.
+  // Une licence à l'abonnement a SA section, une licence à la contribution a la sienne, en tête ;
+  // une autre n'a rien à régler ici.
   const A = abonnementDe(v);
-  contenu.innerHTML = `${etatLicenceHtml(v)}${A ? abonnementLicenceHtml(A) : ''}${cleLicenceHtml()}`;
+  const choix = contributionDe(v);
+  contenu.innerHTML = `${choix ? contributionLicenceHtml() : ''}${etatLicenceHtml(v)}${
+    A ? abonnementLicenceHtml(A) : ''}${cleLicenceHtml()}`;
   brancherAdminLicence(body, page, v);
+  if (choix) {
+    rendreContribution(contenu.querySelector('.licence-s-contribution'), {
+      v, dire: (texte, etat) => direLicence(body, 'contribution', texte, etat),
+      // Le choix a changé la licence : la page se relit, et redit ce qui vient d'être fait.
+      apres: (texte, verdict) => {
+        prendreVerdictLicence(verdict);
+        if (verdict && verdict.bloque === true) return;       // l'écran de licence est posé
+        // La clé redemandée à l'ouverture, sans que personne n'ait rien fait : rien ne se dit, le focus reste où il est.
+        rendreAdminLicence(body, page, { section: 'contribution', message: texte, ok: true,
+          focus: texte ? '#licence-t-contribution' : null, v: verdict || v });
+      },
+    });
+  }
   ouvrirAbonnement(contenu, {
     essai: !!A && A.etat === 'essai',
     // L'arrêt change le verdict : la page se relit, et redit ce que le geste a fait.
@@ -11334,6 +12573,12 @@ function siteDe(url) {
 // La section d'Administration › Licence : l'état, lu dans le verdict, et le geste qui déplie le reste.
 function abonnementLicenceHtml(A) {
   const prix = eurosRonds(A.prix);
+  // Sans prix dans la clé, et rien ne court : l'abonnement se prépare avec l'éditeur, rien ne se souscrit d'ici.
+  if (!prix && (A.etat === 'essai' || A.etat === 'a_souscrire')) {
+    return sectionLicence('abonnement', 'L’abonnement', `<p class="licence-message abonnement-etat">${
+      escHtml(phraseCapitale(phraseAbonnement(A)))}</p>${surDevisHtml('https://naolytics.ai/tarifs/')}
+      <p class="form-msg licence-msg" data-msg="abonnement"></p>`);
+  }
   const tarif = prix ? `coûte ${prix} HT par utilisateur et par mois` : 'se paie par utilisateur et par mois';
   const geste = A.etat === 'actif' ? 'Voir mon abonnement'
     : (A.etat === 'en_echec' ? 'Mettre à jour le paiement' : 'Souscrire l’abonnement');
@@ -11346,6 +12591,16 @@ function abonnementLicenceHtml(A) {
         data-abonnement-ouvrir>${geste}</button></div>
       <div class="abonnement" data-abonnement hidden></div>
       <p class="form-msg licence-msg" data-msg="abonnement"></p>`);
+}
+
+// Où écrire pour un abonnement sur devis. L'adresse vient de l'éditeur, ou d'ici : une page https, rien d'autre.
+const PAGE_DE_CONTACT = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?:\/[A-Za-z0-9._~-]{1,100}){0,5}\/?$/;
+
+function surDevisHtml(contact) {
+  return `<p class="vue-doux abonnement-devis">Contactez-nous pour une proposition adaptée à votre entreprise. L’IA et
+      l’hébergement sont facturés séparément.</p>${PAGE_DE_CONTACT.test(contact)
+    ? `<div class="vue-actions"><a class="vue-btn petit" href="${escHtml(contact)}" target="_blank"
+      rel="noopener noreferrer">Nous contacter</a></div>` : ''}`;
 }
 
 // Le bouton déplie le bloc voisin, qui se demande alors au serveur.
@@ -11396,6 +12651,10 @@ function abonnementHtml(c, opts) {
   const d = c.derniere && typeof c.derniere === 'object' ? c.derniere : null;
   const actif = !!a && a.statut === 'actif';
   const lignes = [];
+  // Sur devis, et rien ne court : aucun calcul, aucune page de paiement — où écrire.
+  if (typeof c.contact === 'string' && c.contact && !actif && !(a && a.statut === 'en_echec')) {
+    return surDevisHtml(c.contact);
+  }
   if (n !== null && prix !== null) {
     lignes.push(`<p class="abonnement-calcul"><b>${utilisateursDits(n)} × ${escHtml(eurosRonds(prix))} HT = ${
       escHtml(eurosRonds(n * prix))} HT par mois</b></p>`);
@@ -11548,6 +12807,456 @@ function dessinerAbonnement(el, c, opts) {
       if (typeof opts.apresArret === 'function') opts.apresArret(texte, data.licence);
     };
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   LA CONTRIBUTION — le montant mensuel d'une licence particulière
+
+   Une licence convenue par écrit avec l'éditeur peut se régler par une
+   contribution mensuelle, dont le montant s'écrit ici. La clé le dit
+   (`contributionDe`), à un superadmin seulement. Le même bloc en deux
+   places : en tête d'Administration › Licence, et sur l'écran d'arrêt, où un
+   choix suffit à relancer le cockpit. Il se lit chez l'éditeur à
+   l'ouverture de la page (GET /api/licence/contribution), et dit où en est
+   l'entreprise (`etatContribution`) :
+   - `a_venir` : rien n'est demandé, et le jour de la question ;
+   - `a_choisir` : la question, et un champ VIDE ;
+   - `en_attente` : une page de paiement ouverte, et aucun paiement reçu ;
+   - `actif` : le montant, son prochain prélèvement, une hausse qui attend ;
+   - `en_echec` : le dernier prélèvement n'est pas passé ;
+   - `choisie` : la question est réglée pour cette période.
+
+   LE CHAMP EST VIDE : ni valeur, ni exemple, ni curseur, ni moyenne. Le
+   minimum du paiement en ligne ne se dit qu'à qui a écrit moins. Vide n'est
+   pas zéro (`montantSaisi`), et zéro se confirme comme un montant : avant
+   chaque envoi, la personne relit ce qui se passera (`confirmerHtml`). Le
+   texte devient des centimes entiers ICI, sans passer par un nombre à
+   virgule, et c'est le montant relu qui part.
+
+   LES CONDITIONS NE SONT PAS ICI : ce que l'entreprise a accepté
+   (`conditions`), et la phrase qui annonce la suite (`annonce`), viennent de
+   l'éditeur avec l'état.
+
+   RIEN NE SE DIT PAYÉ sans l'éditeur : la page de paiement (par sa forme
+   seule, `PAGE_DE_PAIEMENT`) s'ouvre dans un nouvel onglet ; « Vérifier mon
+   paiement » relit l'état, et ne confirme que le montant attendu
+   (`issueDuPaiement`). Un envoi qui échoue relit l'état aussi, puis dit
+   pourquoi. Quand l'éditeur en sait plus que la clé (un paiement arrivé, un
+   choix fait ailleurs), la clé se redemande une fois (`cleEnRetard`), et la
+   page se relit. Aucun texte ne nomme le prestataire.
+
+   L'hôte (`hote`) : `v` (le verdict affiché), `arretee` (l'écran d'arrêt),
+   `dire(texte, etat)` (le message sous le bloc), `apres(texte, verdict)`
+   (la licence a changé).
+   ═══════════════════════════════════════════════════════════════════════ */
+let RENDU_CONTRIBUTION = 0;
+// Un état appris de l'éditeur ne redemande la clé qu'une fois : jamais une boucle.
+const CLES_REDEMANDEES = new Set();
+const QUESTION_CONTRIBUTION = 'Quelle valeur Naolytics a-t-il pour votre entreprise ?';
+
+const titreContributionHtml = (t) => `<div class="vue-carte-tete"><h2 id="licence-t-contribution" tabindex="-1">${
+  escHtml(t)}</h2></div>`;
+
+// Le bloc, avant sa lecture. `annonce` : sans zone d'annonce autour (l'écran d'arrêt), le message se lit à voix haute
+// lui-même — et reste donc dans la page, même vide.
+function contributionBlocHtml(annonce) {
+  return `<div class="contribution" data-contribution>${titreContributionHtml('Votre contribution')}
+      <p class="loading">Chargement de votre contribution…</p></div>
+    ${annonce ? '<p class="form-msg contribution-msg" data-msg="contribution" aria-live="polite"></p>'
+    : '<p class="form-msg licence-msg" data-msg="contribution"></p>'}
+    <details class="contribution-conditions" data-contribution-conditions hidden></details>`;
+}
+
+function contributionLicenceHtml() {
+  return `<section class="vue-carte licence-carte licence-s-contribution" aria-labelledby="licence-t-contribution">${
+    contributionBlocHtml(false)}</section>`;
+}
+
+const prelevementDe = (c) => (c.abonnement && typeof c.abonnement === 'object' ? c.abonnement : null);
+// « 120,50 € HT par mois » ; un montant que l'éditeur tait (une clé échue) → ''.
+const parMois = (centimes) => (eurosRonds(centimes) ? `${eurosRonds(centimes)} HT par mois` : '');
+// Le montant qu'un paiement attend : celui d'une hausse, ou le premier.
+const montantAttendu = (c) => { const a = prelevementDe(c); return a ? (a.a_confirmer || a.montant) : null; };
+
+function etatContribution(c) {
+  const a = prelevementDe(c);
+  if (c.a_la_contribution !== true) return 'autre';
+  if (c.ouverte !== true) return 'a_venir';
+  if (a && (a.statut === 'actif' || a.statut === 'en_echec' || a.statut === 'en_attente')) return a.statut;
+  return c.a_choisir === true ? 'a_choisir' : 'choisie';
+}
+
+/* L'éditeur en sait-il plus que la clé ? Une période plus longue, une autre
+   question, un autre prélèvement, ou un autre modèle de licence. */
+function cleEnRetard(v, c) {
+  const k = contributionDe(v);
+  if (!k) return false;
+  if (c.a_la_contribution !== true) return true;
+  const a = prelevementDe(c);
+  const statut = a && (a.statut === 'actif' || a.statut === 'en_echec') ? a.statut : 'aucun';
+  return (!!c.fin && !!v.fin && c.fin > v.fin) || k.statut !== statut || (k.demande || null) !== (c.demande || null);
+}
+
+/* Ce que la personne a écrit → `{centimes}`, un entier, ou `{erreur}`. Une
+   virgule ou un point, deux décimales au plus ; les espaces et le signe €
+   s'ôtent. Rien ne s'arrondit ni ne se devine. */
+function montantSaisi(texte, c) {
+  const t = String(texte || '').replace(/[\s€]/g, '');
+  if (!t) return { erreur: 'Écrivez un montant, ou choisissez « Ne rien verser pour cette période ».' };
+  if (t[0] === '-') return { erreur: 'Écrivez un montant positif, ou zéro.' };
+  const m = /^(\d{1,12})(?:[.,](\d{1,2}))?$/.exec(t);
+  if (!m) return { erreur: 'Écrivez le montant en chiffres, avec deux décimales au plus.' };
+  const centimes = Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0'));
+  if (centimes > 0 && centimes < c.minimum_en_ligne) {
+    return { erreur: `Le paiement en ligne commence à ${eurosRonds(c.minimum_en_ligne)} HT par mois. Vous pouvez aussi `
+      + 'ne rien verser.' };
+  }
+  if (Number.isInteger(c.montant_max) && centimes > c.montant_max) {
+    return { erreur: `Vérifiez le montant : il dépasse ${eurosRonds(c.montant_max)} par mois.` };
+  }
+  return { centimes };
+}
+
+// Ce qui arrive sans réponse : rien n'est prélevé, et le dernier jour servi.
+function sansReponseDit(c, arretee) {
+  if (arretee) return 'Votre choix relance le cockpit, même si vous ne versez rien.';
+  return `Sans réponse de votre part, rien n’est prélevé${c.dernier_jour
+    ? `, et le cockpit s’arrête après le ${jourLicence(c.dernier_jour)}` : ''}.`;
+}
+
+const boutonContribution = (quoi, texte, second) => `<button type="button" class="vue-btn petit${second ? ' second' : ''}"
+  data-contribution-${quoi}>${escHtml(texte)}</button>`;
+
+// Le champ, vide, et les deux réponses. `retour` : la personne venait modifier, elle peut renoncer.
+function saisieHtml(c, retour) {
+  const rien = boutonContribution('zero', 'Ne rien verser pour cette période', true);
+  const annuler = retour ? boutonContribution('revenir', 'Annuler', true) : '';
+  // Le paiement en ligne fermé : seul zéro se choisit, et la page le dit.
+  if (c.paiement_en_ligne !== true) {
+    return `<p class="vue-doux">Le paiement en ligne n’est pas encore ouvert. Pour l’instant, vous pouvez seulement
+      choisir de ne rien verser. La question vous sera reposée.</p><div class="vue-actions">${rien}${annuler}</div>`;
+  }
+  return `<form class="dv-form contribution-form" data-contribution-form autocomplete="off" novalidate>
+      <label>Montant mensuel HT en euros<input name="montant" type="text" inputmode="decimal" autocomplete="off"
+        spellcheck="false"></label>
+      <div class="dv-form-pied"><button type="submit" class="vue-btn petit">Continuer</button>${rien}${annuler}</div>
+    </form>`;
+}
+
+// Où en est l'entreprise, et ce qu'elle peut faire.
+function etatContributionHtml(c, arretee) {
+  const a = prelevementDe(c);
+  const d = c.derniere && typeof c.derniere === 'object' ? c.derniere : null;
+  const faits = (lignes) => `<dl class="compte-faits licence-faits">${lignes.filter(Boolean).map(([dt, dd]) => (
+    `<div><dt>${escHtml(dt)}</dt><dd>${escHtml(dd)}</dd></div>`)).join('')}</dl>`;
+  const dire = (texte) => `<p class="licence-message">${escHtml(texte)}</p>`;
+  const doux = (texte) => `<p class="vue-doux">${escHtml(texte)}</p>`;
+  const quand = (jour) => (jour ? `, le ${jourLicence(jour)}` : '');
+  const fin = c.fin ? ['Fin de la période', jourLicence(c.fin)] : null;
+  const paye = d && d.montant > 0 ? ['Dernier paiement',
+    `${eurosRonds(d.montant)} HT${quand(String(d.reglee_le || '').slice(0, 10))}`] : null;
+  const modifier = boutonContribution('changer', 'Modifier ma contribution', true);
+  const verifier = boutonContribution('verifier', 'Vérifier mon paiement', true);
+  const autre = boutonContribution('changer', 'Choisir un autre montant', true);
+  // Un montant que l'éditeur tait ne se renvoie pas : la personne l'écrit de nouveau.
+  const reprendre = montantAttendu(c) ? boutonContribution('reprendre', 'Reprendre le paiement') : '';
+  const actions = (...b) => `<div class="vue-actions">${b.join('')}</div>`;
+
+  switch (etatContribution(c)) {
+    case 'a_venir':
+      return titreContributionHtml('Votre contribution')
+        + dire(`Rien ne vous est demandé${c.demande ? ` avant le ${jourLicence(c.demande)}` : ' pour l’instant'}.`)
+        + (c.annonce ? doux(c.annonce) : '') + doux(sansReponseDit(c, arretee));
+    case 'a_choisir':
+      return titreContributionHtml(QUESTION_CONTRIBUTION)
+        + dire('Choisissez votre contribution mensuelle pour toute l’entreprise. Vous pourrez la modifier à tout '
+          + 'moment. Un montant positif sera prélevé chaque mois après votre confirmation.')
+        + saisieHtml(c, false) + doux(sansReponseDit(c, arretee));
+    case 'en_attente':
+      return titreContributionHtml('Votre paiement n’est pas confirmé')
+        + dire(`${parMois(a.montant) ? `Vous avez choisi ${parMois(a.montant)}. ` : ''}Si vous venez de payer, `
+          + 'attendez un instant, puis vérifiez.')
+        + (arretee ? '' : doux(`Sans paiement ni autre choix, rien n’est prélevé${c.dernier_jour
+          ? `, et le cockpit s’arrête après le ${jourLicence(c.dernier_jour)}` : ''}.`))
+        + actions(reprendre, verifier, autre);
+    case 'en_echec':
+      return titreContributionHtml('Votre prélèvement a échoué')
+        + dire(`${parMois(a.montant) ? `Vous avez choisi ${parMois(a.montant)}. ` : ''}Le dernier prélèvement n’est `
+          + 'pas passé.')
+        + (arretee || !c.dernier_jour ? '' : doux('Sans paiement ni autre choix, le cockpit s’arrête après le '
+          + `${jourLicence(c.dernier_jour)}.`))
+        + actions(reprendre, autre);
+    case 'actif':
+      return titreContributionHtml('Votre contribution')
+        // Elle se prélève, et la période est finie : l'éditeur n'a pas reçu la confirmation du dernier paiement.
+        + dire(arretee || c.passee === true ? 'Votre contribution est prélevée chaque mois, mais votre dernier paiement '
+          + 'n’est pas confirmé. Contactez Naolytics : vous n’avez rien d’autre à payer.'
+          : parMois(a.montant) ? `Vous versez ${parMois(a.montant)}, pour toute l’entreprise.`
+            : 'Votre contribution est prélevée chaque mois.')
+        + faits([a.arret_prevu ? ['Fin du prélèvement', jourLicence(a.arret_prevu)]
+          : a.prochain_prelevement ? ['Prochain prélèvement', `${parMois(a.montant) ? `${eurosRonds(a.montant)} HT, le `
+            : ''}${jourLicence(a.prochain_prelevement)}`] : null, fin, paye])
+        + (parMois(a.a_confirmer) ? doux(`Le passage à ${parMois(a.a_confirmer)} attend votre accord sur la page de `
+          + 'paiement. D’ici là, rien ne change.') + actions(reprendre, verifier, modifier) : actions(modifier));
+    case 'choisie':
+      return titreContributionHtml('Votre contribution')
+        + dire(!d ? `Rien ne vous est demandé${c.demande ? ` avant le ${jourLicence(c.demande)}` : ' pour l’instant'}.`
+          : d.montant > 0 ? 'Votre dernier mois est payé. Aucun autre prélèvement n’est prévu.'
+            : 'Vous avez choisi de ne rien verser pour cette période.')
+        + faits([fin, c.demande ? ['Prochaine question', jourLicence(c.demande)] : null, paye])
+        + actions(modifier);
+    default:
+      return titreContributionHtml('Votre contribution')
+        + dire('Votre licence a changé : il n’y a plus rien à choisir ici. Rechargez la page.');
+  }
+}
+
+/* Ce qui se passera, relu avant l'envoi. → le titre, les phrases, le bouton.
+   La TVA est celle de la page de paiement : le cockpit ne la calcule pas. */
+function confirmerHtml(c, centimes, arretee) {
+  const a = prelevementDe(c);
+  const court = !!a && (a.statut === 'actif' || a.statut === 'en_echec');
+  const points = [];
+  let titre;
+  let bouton;
+  if (centimes === 0) {
+    titre = 'Ne rien verser pour cette période';
+    bouton = 'Confirmer';
+    points.push(`Rien n’est prélevé, et le cockpit ${arretee ? 'repart' : 'reste ouvert'}.`);
+    if (court) {
+      points.push(`Le prélèvement${parMois(a.montant) ? ` de ${parMois(a.montant)}` : ''} s’arrête. Un mois déjà payé n’est `
+        + 'pas remboursé.');
+    } else if (a && a.statut === 'en_attente') points.push('La page de paiement déjà ouverte se ferme.');
+    points.push('La question vous sera reposée le mois prochain.');
+  } else {
+    titre = `Votre contribution : ${parMois(centimes)}`;
+    const le = a && a.prochain_prelevement ? ` du ${jourLicence(a.prochain_prelevement)}` : '';
+    // Un montant qui court ne monte, ou ne reprend, que confirmé sur la page de paiement.
+    const page = !a || a.statut !== 'actif' || !!a.arret_prevu || !(centimes <= a.montant);
+    bouton = page ? 'Ouvrir la page de paiement' : 'Confirmer ce montant';
+    if (!page) {
+      points.push(centimes === a.montant ? 'C’est votre montant actuel. Il reste prélevé chaque mois.'
+        : `Le nouveau montant s’applique au prochain prélèvement${le ? `, celui${le}` : ''}.`);
+      if (centimes < a.montant) points.push('Le mois en cours est déjà payé : il n’est pas remboursé.');
+      if (a.a_confirmer) points.push('La hausse en attente est annulée.');
+      points.push('La TVA s’ajoute à ce montant.');
+    } else {
+      points.push('La TVA s’ajoute à ce montant. La page de paiement affiche le total.');
+      // Un prélèvement qui s'arrête aujourd'hui laisse la place tout de suite.
+      if (a && a.statut === 'actif' && (le || !a.arret_prevu)) {
+        points.push(`${le ? 'Rien n’est prélevé aujourd’hui. ' : ''}Le nouveau montant s’applique au prochain `
+          + `prélèvement${le ? `, celui${le}` : ''}.`);
+        if (!a.arret_prevu) points.push('Tant que vous ne le confirmez pas sur la page de paiement, rien ne change.');
+      } else if (c.premier_prelevement) {
+        points.push('Rien n’est prélevé aujourd’hui : ce mois est déjà payé. Le premier prélèvement a lieu le '
+          + `${jourLicence(c.premier_prelevement)}, puis chaque mois, à la même date.`);
+      } else {
+        points.push('Le premier prélèvement a lieu quand vous validez le paiement. Les suivants ont lieu chaque mois, à '
+          + 'la même date.');
+      }
+    }
+    points.push('Vous pourrez changer ce montant ou l’arrêter à tout moment.');
+  }
+  return `${titreContributionHtml(titre)}
+    <ul class="contribution-points">${points.map((p) => `<li>${escHtml(p)}</li>`).join('')}</ul>
+    <div class="vue-actions">${boutonContribution('confirmer', bouton)}${
+  boutonContribution('revenir', centimes === 0 ? 'Revenir' : 'Modifier le montant', true)}</div>`;
+}
+
+// La page de paiement est ouverte : où, ce qui reste à faire, et rien qui se dise payé.
+function paiementHtml(centimes, url, premier) {
+  return `${titreContributionHtml(`Votre contribution : ${parMois(centimes)}`)}
+    <p class="licence-message">La page de paiement s’ouvre dans un nouvel onglet, sur ${escHtml(siteDe(url))}. Si rien ne
+      s’ouvre, utilisez le bouton.</p>
+    <p class="vue-doux">${escHtml(premier
+    ? `Confirmez-y le nouveau montant aujourd’hui : il sera prélevé à partir du ${jourLicence(premier)}. D’ici là, rien `
+      + 'ne change.'
+    : 'Une fois le paiement validé, revenez ici et vérifiez-le.')}</p>
+    <div class="vue-actions"><a class="vue-btn petit" data-contribution-page href="${escHtml(url)}" target="_blank"
+      rel="noopener noreferrer">Ouvrir la page de paiement</a>${
+  boutonContribution('verifier', 'Vérifier mon paiement', true)}</div>`;
+}
+
+// Les conditions que l'entreprise a acceptées, en entier, repliées : un titre et son texte par point.
+function conditionsHtml(k) {
+  const quand = k.acceptees_le ? ` le ${jourLicence(String(k.acceptees_le).slice(0, 10))}` : '';
+  const points = String(k.texte || '').split(/\n\s*\n/).map((p) => p.trim().split('\n')).map(([tete, ...suite]) => (
+    /^\d+\. /.test(tete) && suite.length ? `<p><b>${escHtml(tete)}</b>${escHtml(suite.join(' '))}</p>`
+      : `<p>${escHtml([tete, ...suite].join(' '))}</p>`));
+  return `<summary>Les conditions acceptées${escHtml(quand)}</summary><div class="contribution-texte">${
+    points.join('')}</div>`;
+}
+
+/* Lire l'état chez l'éditeur, puis le dessiner. `suite` : ce qui vient de se
+   passer — `dit` (et `etat`), ou `verifie` (la personne revient de la page
+   de paiement, et `attendu` est le montant qu'elle y a validé) — ; le titre
+   prend alors le focus. */
+async function rendreContribution(racine, hote, suite) {
+  const el = racine && racine.querySelector('[data-contribution]');
+  if (!el) return;
+  const s = suite || {};
+  RENDU_CONTRIBUTION += 1;
+  const n = String(RENDU_CONTRIBUTION);
+  el.setAttribute('data-rendu-contribution', n);
+  // Un rendu plus récent a pris la main : rien ne s'écrit.
+  const vivant = () => el.getAttribute('data-rendu-contribution') === n;
+  const res = await jfetchSur('/api/licence/contribution', { method: 'GET' });
+  if (!vivant()) return;
+  if (res.status === 401) { location.reload(); return; }
+  if (!res.ok) {
+    el.innerHTML = `${titreContributionHtml('Votre contribution')}
+      <p class="vue-alerte" role="alert">${escHtml(phraseCapitale(erreurDe(res)))}</p>
+      <div class="vue-actions">${boutonContribution('reessayer', 'Réessayer', true)}</div>`;
+    hote.dire(s.dit || '');
+    const b = el.querySelector('[data-contribution-reessayer]');
+    b.onclick = () => { b.disabled = true; rendreContribution(racine, hote, { dit: '' }); };
+    if (suite) focaliser(b);
+    return;
+  }
+  const c = res.data || {};
+  if (cleEnRetard(hote.v, c)) {
+    const a = prelevementDe(c);
+    const appris = [c.a_la_contribution, c.fin, c.demande, a && a.statut].join('|');
+    if (!CLES_REDEMANDEES.has(appris)) {
+      CLES_REDEMANDEES.add(appris);
+      const r = await jfetchSur('/api/licence/actualiser', { method: 'POST', body: '{}' });
+      if (!vivant()) return;
+      if (r.status === 401) { location.reload(); return; }
+      const v = r.ok ? verdictDe(r.data) : null;
+      if (v && !cleEnRetard(v, c)) { hote.apres(ditDe(c, s), v); return; }
+    }
+  }
+  dessinerContribution(racine, c, hote, suite);
+  const dit = ditDe(c, s);
+  if (dit || suite) hote.dire(dit, s.verifie ? issueDuPaiement(c, s.attendu).etat : s.etat);
+}
+
+/* Au retour de la page de paiement, ce que l'éditeur en sait → `{texte,
+   etat}`. Un prélèvement qui court n'est pas celui qu'on vient de valider
+   quand son montant n'est pas `attendu` : une hausse que le prélèvement du
+   mois a devancée ne vaut plus. */
+function issueDuPaiement(c, attendu) {
+  const a = prelevementDe(c);
+  const e = etatContribution(c);
+  if (e === 'en_attente' || (e === 'actif' && a.a_confirmer)) {
+    return { texte: 'Votre paiement n’est pas encore confirmé. Attendez un instant, puis vérifiez de nouveau.',
+      etat: 'encours' };
+  }
+  if (e === 'actif' && (!attendu || !a.montant || a.montant === attendu)) {
+    return { texte: 'C’est confirmé. Merci.', etat: true };
+  }
+  return { texte: e === 'actif' ? `Ce changement n’a pas été confirmé. Vous versez toujours ${parMois(a.montant)}.`
+    : 'Ce paiement n’a pas été confirmé.', etat: false };
+}
+
+// Ce que la page dit après sa lecture : l'issue d'un paiement, ou ce que la suite apporte.
+const ditDe = (c, s) => (s.verifie ? issueDuPaiement(c, s.attendu).texte : s.dit || '');
+
+function dessinerContribution(racine, c, hote, suite) {
+  const el = racine.querySelector('[data-contribution]');
+  const rendu = el.getAttribute('data-rendu-contribution');
+  const vivant = () => el.getAttribute('data-rendu-contribution') === rendu;
+  const conditions = racine.querySelector('[data-contribution-conditions]');
+  if (conditions) {
+    conditions.hidden = !(c.conditions && c.conditions.texte);
+    conditions.innerHTML = conditions.hidden ? '' : conditionsHtml(c.conditions);
+  }
+  let enCours = false;
+  let saisie = '';          // ce que la personne a écrit : « Modifier le montant » le lui rend
+  let centimes = null;      // le montant qu'elle relit, et lui seul part
+
+  const occupe = (oui) => {
+    enCours = !!oui;
+    el.querySelectorAll('button').forEach((b) => { b.disabled = !!oui; });
+  };
+  const sur = (quoi, action) => {
+    const b = el.querySelector(`[data-contribution-${quoi}]`);
+    if (b) b.onclick = () => { if (!enCours) action(); };
+  };
+  const montrer = (html, focus) => {
+    el.innerHTML = html;
+    brancher();
+    if (focus) { hote.dire(''); focaliser(el.querySelector(focus)); }
+  };
+  const etat = (focus) => montrer(etatContributionHtml(c, hote.arretee), focus);
+  const relire = (dit, e) => rendreContribution(racine, hote, { dit, etat: e });
+  const confirmer = (montant) => { centimes = montant; montrer(confirmerHtml(c, montant, hote.arretee), 'h2'); };
+  // Le champ : celui de la question, ou celui de qui vient modifier son choix.
+  const ecrire = () => {
+    centimes = null;
+    if (etatContribution(c) === 'a_choisir') etat('h2');
+    else montrer(`${titreContributionHtml('Modifier ma contribution')}${saisieHtml(c, true)}`, 'h2');
+    const champ = el.querySelector('[name="montant"]');
+    if (champ) { champ.value = saisie; focaliser(champ); }
+  };
+
+  const envoyer = async () => {
+    const montant = centimes;
+    occupe(true);
+    hote.dire('Un instant…', 'encours');
+    const r = await jfetchSur('/api/licence/contribution', { method: 'POST', body: JSON.stringify({ montant }) });
+    if (!vivant()) return;
+    if (r.status === 401) { location.reload(); return; }
+    const data = r.data || {};
+    if (!r.ok) {
+      const pourquoi = phraseCapitale(erreurDe(r));
+      // Refusé avant d'avoir rien changé : la personne corrige, ou attend. Sinon l'état se relit d'abord.
+      if (r.status === 422 || r.status === 429 || r.status === 403) { occupe(false); hote.dire(pourquoi); return; }
+      relire(pourquoi);
+      return;
+    }
+    // La forme d'une page de paiement et elle seule : le serveur l'a déjà vérifiée, le front ne l'ouvre pas autrement.
+    if (data.statut === 'a_payer' && typeof data.url === 'string' && PAGE_DE_PAIEMENT.test(data.url)) {
+      try {
+        // Sans `Referer` : l'adresse du cockpit — le domaine du client — ne part pas avec la page.
+        window.open(data.url, '_blank', 'noopener,noreferrer');
+      } catch (_e) { /* un navigateur qui bloque l'onglet : le bouton reste */ }
+      occupe(false);
+      montrer(paiementHtml(montant, data.url, data.premier_prelevement), 'h2');
+    } else if (data.statut === 'modifiee') {
+      relire(`C’est enregistré : ${parMois(montant)}, au prochain prélèvement.`, true);
+    } else if (data.statut === 'reglee') {
+      // Le plafond du jour des vérifications plein : la clé n'a pas été redemandée, le serveur dit quand elle viendra.
+      const differee = data.actualisation === null && data.detail ? ` ${phraseCapitale(data.detail)}` : '';
+      hote.apres(`C’est enregistré : rien n’est prélevé pour cette période.${differee}`, verdictDe(data));
+    } else {
+      relire('La réponse du service est illisible. Aucune page n’a été ouverte.');
+    }
+  };
+
+  function brancher() {
+    sur('changer', ecrire);
+    sur('zero', () => confirmer(0));
+    sur('confirmer', envoyer);
+    sur('revenir', () => (centimes ? ecrire() : etat('h2')));
+    sur('reprendre', () => { centimes = montantAttendu(c); envoyer(); });
+    sur('verifier', () => {
+      occupe(true);
+      rendreContribution(racine, hote, { verifie: true, attendu: centimes || montantAttendu(c) });
+    });
+    const form = el.querySelector('[data-contribution-form]');
+    if (form) {
+      form.onsubmit = (ev) => {
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (enCours) return;
+        saisie = texteDuChamp(form, 'montant');
+        const lu = montantSaisi(saisie, c);
+        if (lu.erreur) { hote.dire(lu.erreur); focaliser(form.querySelector('[name="montant"]')); return; }
+        confirmer(lu.centimes);
+      };
+    }
+  }
+
+  const tenu = suite || focusDans(el);
+  etat();
+  if (tenu) focaliser(el.querySelector('h2'));
+}
+
+// Le focus est-il dans `el` ? Son contenu va être remplacé : il reviendra à son titre.
+function focusDans(el) {
+  let n = document.activeElement;
+  while (n && n !== el) n = n.parentNode;
+  return n === el;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -11915,8 +13624,9 @@ function perimetreVue(g) {
    Ouverte sur le CADRE, elle n'offre que lui, et ce qu'il admet : il se
    déclare ou se suppose (ni « décidé » ni « mesuré »), ne porte ni domaine
    ni périmètre — il décrit toute l'entreprise —, ni sources — chaque
-   profil le lit —, et une section tient en 20 000 caractères. Ouverte
-   ailleurs, elle n'offre pas le cadre.
+   profil le lit. Ouverte ailleurs, elle n'offre pas le cadre. Une règle
+   tient en 800 caractères, une section du cadre en 5 000 (`auPlusVue`) :
+   le serveur refuse plus long — le champ, lui, ne coupe pas un texte collé.
    `modele` : une entrée (`lireEntree`) dont les champs préremplissent la
    fenêtre, sans `suite_de` — la règle EN VIGUEUR que l'on modifie, avec
    dans `existant` les versions de son ancre ; ou, sans numéro, un texte
@@ -11927,6 +13637,8 @@ function htmlFormVersion(genre, V, existant, reprise, modele) {
     ? reprise : null;
   // Ce qui préremplit : la demande reprise, sinon l'entrée modifiée.
   const P = D || (modele && typeof modele === 'object' && !Array.isArray(modele) ? modele : null);
+  // Le texte que celui-ci corrige, s'il a un numéro : un texte commencé n'en a pas.
+  const avant = P && vueEntier(P.id) !== null ? P : {};
   const voulu = motVue(P ? P.genre : genre);
   const duCadre = voulu === 'cadre' && W.genres.some((g) => g.cle === 'cadre');
   const genres = W.genres.filter((g) => (g.cle === 'cadre') === duCadre);
@@ -11973,14 +13685,15 @@ function htmlFormVersion(genre, V, existant, reprise, modele) {
       <span class="dv-aide">Si vous la proposez à tous, un responsable de ce domaine décide. Si vous n’en choisissez pas,
         c’est un responsable de votre groupe, ou d’un groupe transversal.</span></label>` : ''}
     <label>Titre<input type="text" name="titre" maxlength="190" required autocomplete="off"
-      placeholder="L’essentiel en une ligne"${val(P && P.titre)}></label>
+      placeholder="L’essentiel en une phrase"${val(P && P.titre)}>${auPlusVue(90, avant.titre)}</label>
     <label>Ancre<input type="text" name="ancre" maxlength="120" required autocomplete="off" spellcheck="false"
       placeholder="${escHtml(choisi || 'regle')}/…"${val(P && P.ancre)}>
       <span class="dv-aide">Elle est proposée d’après le titre, et vous pouvez la changer : minuscules, chiffres et / _ . -
         Toutes les versions d’une même entrée ont la même ancre.</span></label>
     <label>Texte<textarea name="texte" rows="${duCadre ? 12 : 6}" maxlength="${duCadre ? 20000 : 8000}" required
       placeholder="${duCadre ? 'La section, comme vous la diriez à quelqu’un qui arrive dans l’entreprise.'
-    : 'La règle, le mot ou le piège, comme vous l’expliqueriez à un collègue.'}">${repris(P && P.texte)}</textarea></label>
+    : 'La règle, le mot ou le piège, comme vous l’expliqueriez à un collègue.'}">${
+    repris(P && P.texte)}</textarea>${auPlusVue(duCadre ? 5000 : 800, avant.texte)}</label>
     ${duCadre ? '' : `<label>Sources<input type="text" name="sources" autocomplete="off" spellcheck="false"
       placeholder="schema.table, schema.autre_table"${val(P && vueTableau(P.sources).join(', '))}>
       <span class="dv-aide">Les tables dont parle ce texte, parmi celles que vous pouvez lire. Seules les personnes qui ont
@@ -12468,7 +14181,7 @@ function htmlGroupes(d) {
     ? ' <span class="badge-etat">Transversal</span>' : ''}
           <span class="groupe-raison">${escHtml(raison)}${g.ferme ? '' : ` · ${n ? `${n} membre${n > 1 ? 's' : ''}`
     : 'aucun membre'}`}${g.enAttente ? ` · <b>${escHtml(attenteVue(g.enAttente, g.attendDepuis))}</b>` : ''}</span></div>
-        <button type="button" class="vue-btn petit second groupe-regler" data-groupe-regler="${escHtml(g.cle)}"
+        <button type="button" class="vue-btn petit second groupe-regler${HABITS_DE_LIGNE['Régler']}" data-groupe-regler="${escHtml(g.cle)}"
           aria-label="${escHtml(`Régler le groupe ${g.libelle || g.cle}`)}">Régler</button></li>`;
   }).join('')}</ul>` : '<p class="vue-doux groupes-vide">Aucun groupe pour l’instant. Quand une règle est '
     + 'proposée, une personne qui a le mandat de son domaine décide. S’il n’y en a pas, c’est un superadmin.</p>';
@@ -12840,7 +14553,7 @@ let _seqHistorique = 0;
 
 async function ouvrirHistorique(ancre) {
   const a = motVue(ancre);
-  const titre = `Historique · ${a}`;
+  const titre = 'Historique';
   const body = ouvrirDialogue(titre);
   const seq = ++_seqHistorique;
   const lu = await lireRouteVue(`/api/doctrine/versions?ancre=${encodeURIComponent(a)}`);
@@ -12966,7 +14679,7 @@ function htmlAnnonceProfils(a) {
       <b>${escHtml(a.titre)}</b>
       ${a.relu ? `<p>Droits vérifiés dans la base de données : ${escHtml(a.relu)}.</p>` : ''}
       ${a.relancer ? PROFILS_RELANCER : ''}
-      ${(a.fait || []).length ? `<details><summary>Le détail</summary><pre class="profils-sql-texte">${
+      ${(a.fait || []).length ? `<details class="profils-repli"><summary>Le détail</summary><pre class="profils-sql-texte">${
         a.fait.map((x) => escHtml(x)).join('\n')}</pre></details>` : ''}
       ${reporter}</div></div>`;
 }
@@ -13048,7 +14761,7 @@ function htmlCartesProfil(p) {
   const resume = `${plurielProfil(Number(c.visibles) || 0, 'visible', 'visibles')} · ${
     masquees.length ? plurielProfil(masquees.length, 'masquée', 'masquées') : 'aucune masquée'}`;
   if (!masquees.length) return resume;
-  return `<details class="profils-masquees"><summary>${resume}</summary><ul>${
+  return `<details class="profils-masquees profils-repli"><summary>${resume}</summary><ul>${
     masquees.map((t) => `<li>${escHtml(t)}</li>`).join('')}</ul></details>`;
 }
 
@@ -13075,7 +14788,7 @@ const PROFILS_GESTES = { modifier: 'Modifier les sources', renommer: 'Renommer',
 // La consigne de la preuve : elle s'adresse à l'agent, citée telle quelle.
 function htmlConsigneProfil(a_faire) {
   return a_faire
-    ? `<details><summary>La consigne pour votre IA</summary><p class="dv-aide">Transmettez-lui ce
+    ? `<details class="profils-repli"><summary>La consigne pour votre IA</summary><p class="dv-aide">Transmettez-lui ce
           texte tel quel.</p><blockquote class="profils-consigne">${escHtml(a_faire)}</blockquote></details>` : '';
 }
 
@@ -13557,7 +15270,7 @@ function htmlPlanProfil(plan, avertissement) {
       ${faits.length ? `<dl class="profils-faits">${faits.map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
       ${avert.length ? `<div class="vue-alerte profils-avertissements"><ul class="profils-liste">${
     avert.map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul></div>` : ''}
-      ${(plan.ordres || []).length ? `<details class="profils-sql"><summary>Les ordres SQL exacts (mots de passe masqués)</summary>
+      ${(plan.ordres || []).length ? `<details class="profils-sql profils-repli"><summary>Les ordres SQL exacts (mots de passe masqués)</summary>
         <pre class="profils-sql-texte">${plan.ordres.map((o) => escHtml(o)).join(';\n')};</pre></details>` : ''}
       ${(plan.a_reporter || []).length ? `<div class="profils-reporter"><b>Ensuite, en production</b> — à transmettre à
         la personne qui maintient l’installation :<ul>${plan.a_reporter.map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul></div>` : ''}
@@ -14210,6 +15923,7 @@ function deplacerCarte(etat, carte, rang, focus) {
     avecGlissement(etat.board, () => { effacerRefusOrdre(etat.board); placerCarte(etat.board, carte, rang); }, carte);
     if (focus && typeof focus.focus === 'function') focus.focus({ preventScroll: true });
   } finally { etat.bouge = false; }
+  alignerLesChiffres(etat.board);
   majOrdreUi(etat);
 }
 
@@ -15070,6 +16784,11 @@ function faitDonnee(c) {
   return c.lien ? `Relié à ${c.lienNom ? `« ${c.lienNom} »` : c.lien.split('.').slice(0, 2).join('.')}` : '';
 }
 
+/* Le bouton d'une ligne : « Ouvrir » est un chevron, et toute la ligne se
+   clique ; « Modifier », « Régler » restent des mots, sans cadre ; un autre
+   geste garde le sien. */
+const HABITS_DE_LIGNE = { Ouvrir: ' va', Modifier: ' discret', 'Régler': ' discret' };
+
 /* Une ligne : le nom que l'entreprise donne — à défaut, celui de la base, en
    gris —, l'état en mots, ce qu'on en dit, un fait, et son bouton. */
 function ligneDonnee(d, fait, bouton) {
@@ -15081,7 +16800,7 @@ function ligneDonnee(d, fait, bouton) {
   escHtml(d.nom || code)}</span>${d.nom ? ` <code>${escHtml(code)}</code>` : ''}${
   etats.map((e) => ` <span class="badge-etat${e === 'En échec' ? ' badge-refus' : ''}">${e}</span>`).join('')}
         ${[d.description, fait].filter(Boolean).map((x) => `<span class="groupe-raison">${escHtml(x)}</span>`).join('')}</div>
-      ${bouton ? `<button type="button" class="vue-btn petit second groupe-regler" data-donnee="${escHtml(code)}"
+      ${bouton ? `<button type="button" class="vue-btn petit second groupe-regler${HABITS_DE_LIGNE[bouton] || ''}" data-donnee="${escHtml(code)}"
         aria-label="${escHtml(`${bouton} ${d.nom || code}`)}">${bouton}</button>` : ''}</li>`;
 }
 
@@ -15164,7 +16883,6 @@ function htmlDonnees(d) {
   const masquees = tables.filter((t) => t.masque);
   const retirees = vueTableau(D.retirees).map(lireCalculee).filter((x) => x.table && x.id);
   return `<header class="vue-entete"><div>
-      <p class="vue-surtitre">Responsable de la BI</p>
       <h1 class="vue-titre" tabindex="-1">Données</h1>
       <p class="vue-chapo">Ce que contiennent vos tables, dans les mots de l’entreprise. Votre IA s’en sert pour
         répondre à vos questions. Commencez par les tables les plus utiles.</p>
@@ -15774,7 +17492,7 @@ function ligneDemande(d, { recue, etat, plein, vers, phrase } = {}) {
       <div class="groupe-tete"><a class="groupe-nom demande-titre" href="#demandes/${d.cle}" data-demande="${d.cle}">${escHtml(d.titre)}</a>${
   etat ? ` <span class="badge-etat ${teinte}">${mot}</span>` : ''}
         <span class="groupe-raison">${escHtml(ouEnEstLaDemande(d, recue))}</span></div>
-      <button type="button" class="vue-btn petit${plein ? '' : ' second'} groupe-regler" ${vise}
+      <button type="button" class="vue-btn petit${plein ? '' : ' second'} groupe-regler${HABITS_DE_LIGNE[dit] || ''}" ${vise}
         aria-label="${escHtml(`${dit} : ${d.titre}`)}">${dit}</button></li>`;
 }
 
